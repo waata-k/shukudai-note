@@ -189,7 +189,10 @@ label.f { display: grid; gap: 4px; font-size: .8rem; color: var(--ink-2); min-wi
 .ptable tbody th { text-align: left; font-weight: 600; white-space: nowrap; }
 .ptable tbody th small { display: block; color: var(--muted); font-weight: 400; font-size: .7rem; }
 .ptable td small { color: var(--muted); margin-left: 4px; font-family: var(--f-mono); }
-.ptable tr.passed th { color: var(--good); }
+.track { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: .82rem; }
+.track .tl small { display: block; color: var(--muted); font-size: .66rem; line-height: 1.2; }
+.track .tn { font-family: var(--f-mono); white-space: nowrap; }
+.track .tn small { color: var(--muted); font-family: var(--f-body); }
 .ok { color: var(--good); } .ng { color: var(--bad); }
 .pass { font-weight: 700; font-size: .72rem; padding: 0 6px; border-radius: 4px; }
 .pass.ok { background: color-mix(in srgb, var(--good) 14%, transparent); }
@@ -225,6 +228,7 @@ label.f { display: grid; gap: 4px; font-size: .8rem; color: var(--ink-2); min-wi
 /* setup, plan, word list, print */
 .pg { display: inline-flex; gap: 6px; align-items: center; font-size: .88rem; padding: 4px 10px 4px 6px; border: 1px solid var(--rule); border-radius: 8px; }
 .pg small { color: var(--muted); }
+.wt { font-size: .78rem; font-weight: 700; min-width: 4.5em; }
 .chgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 6px 0; }
 .chb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; text-align: left; border: 1px solid var(--rule-2); background: var(--surface); border-radius: 8px; padding: 6px 8px; font-size: .78rem; }
 .chb b { font-family: var(--f-mono); min-width: 1.6em; }
@@ -531,6 +535,7 @@ function hwTitle(h) {
   const m = matOf(h.material), d = matData(m);
   if (d && num(h.part) != null) {
     if (d.type === 'words') { const p = pageOf(m, h.part); return `${m.name} ページ${h.part}${h.test ? ` ${h.test}テスト` : ''}${p ? `（${p.words.length}語）` : ''}${h.title ? ' ' + h.title : ''}`; }
+    if (d.type === 'chapters' && isReview(h)) { const r = reviewLabel(m, h); return `${m.name} ${rangeText(h, { unit: 'ページ' })} 復習${r ? `（${r}）` : ''}${h.title ? ' ' + h.title : ''}`; }
     if (d.type === 'chapters') { const c = chapterOf(m, h.part); return `${m.name} ${c ? chLabel(c) : '第' + h.part + '章'}${c && c.from ? `（${chPages(c)}）` : ''}${h.title ? ' ' + h.title : ''}`; }
   }
   const r = rangeText(h, m);
@@ -582,30 +587,49 @@ const scored = h => num(h.score) != null && num(h.max) > 0;
 const pct = h => Math.round(h.score / h.max * 100);
 const passed = h => scored(h) && h.score / h.max * 100 >= passRate();
 const fullStudent = sid => conf && conf.role === 'student' ? data.student : stuOf(sid);
-const sameItem = (a, b) => a.student === b.student && a.material === b.material && num(a.part) != null && num(a.part) === num(b.part) && (a.test || '') === (b.test || '');
+const sameItem = (a, b) => a.student === b.student && a.material === b.material && num(a.part) != null && num(a.part) === num(b.part) && (a.test || '') === (b.test || '') && a.test !== '復習';
 // an item given again in a later week replaces the old one (so the old one is not "left over")
 const superseded = h => num(h.part) != null && data.homework.some(o => o !== h && sameItem(o, h) && wk(o) > wk(h));
 const byWeek = (a, b) => String(wk(a)).localeCompare(String(wk(b))) || String(a.updated || '').localeCompare(String(b.updated || ''));
 
-// word pages: a page is passed when both tests (意味・書き取り) have been passed once (or it was marked passed at registration)
+// word pages: 意味 and 書き取り advance separately. A test of a page is passed once it has been passed (or was marked at registration).
+// wDoneM / wDoneK = pages already passed for 意味 / 書き取り; the older wDone (both) is still read when those are empty.
+const TEST_KEY = { '意味': 'wDoneM', '書き取り': 'wDoneK' };
+function preWords(s, t) {
+  const own = s && s[TEST_KEY[t]];
+  return new Set(numList(own != null && String(own) !== '' ? own : s && s.wDone));
+}
 function wordState(s, m) {
-  const pre = new Set(numList(s && s.wDone));
+  const pre = Object.fromEntries(TESTS.map(t => [t, preWords(s, t)]));
   const rows = data.homework.filter(h => h.student === s.id && h.material === m.id && num(h.part) != null && h.test).sort(byWeek);
   const pages = ((matData(m) || {}).pages || []).map(p => {
     const tests = TESTS.map(t => {
       const mine = rows.filter(h => num(h.part) === p.n && h.test === t), last = mine[mine.length - 1] || null;
-      const status = pre.has(p.n) || mine.some(passed) ? 'pass' : !last ? 'none' : scored(last) ? 'fail' : 'pending';
-      return { test: t, status, last, tries: mine.filter(scored).length };
+      const status = pre[t].has(p.n) || mine.some(passed) ? 'pass' : !last ? 'none' : scored(last) ? 'fail' : 'pending';
+      return { test: t, status, last, pre: pre[t].has(p.n), tries: mine.filter(scored).length };
     });
-    return { n: p.n, title: p.title, count: p.words.length, pre: pre.has(p.n), tests, passed: tests.every(t => t.status === 'pass') };
+    return { n: p.n, title: p.title, count: p.words.length, tests, passed: tests.every(t => t.status === 'pass') };
   });
-  return { pages };
+  // per test: how many pages passed and which page comes next
+  const track = Object.fromEntries(TESTS.map((t, i) => {
+    const list = pages.map(p => ({ ...p.tests[i], n: p.n, count: p.count }));
+    return [t, { passed: list.filter(x => x.status === 'pass').length, next: list.find(x => x.status !== 'pass') || null, list }];
+  }));
+  return { pages, track };
 }
 // grammar: chapters done at registration + chapters finished as homework; priority chapters come first
 const chDone = h => h.check === '○' || h.check === '△' || (!!h.done && h.check !== '×');
+const REVIEW = '復習';
+const isReview = h => h.test === REVIEW;
+// chapters that a page range touches
+const chaptersIn = (m, from, to) => ((matData(m) || {}).chapters || []).filter(c => c.from && num(from) != null && c.from <= (num(to) ?? num(from)) && (c.to == null || c.to >= num(from)));
+function reviewLabel(m, h) {
+  const cs = chaptersIn(m, h.from, h.to);
+  return !cs.length ? '' : cs.length === 1 ? chLabel(cs[0]) : `第${cs[0].n}〜${cs[cs.length - 1].n}章`;
+}
 function gramState(s, m) {
   const chs = (matData(m) || {}).chapters || [];
-  const rows = data.homework.filter(h => h.student === s.id && h.material === m.id && num(h.part) != null);
+  const rows = data.homework.filter(h => h.student === s.id && h.material === m.id && num(h.part) != null && !isReview(h));
   const pre = new Set(numList(s && s.gDone)), pri = numList(s && s.gPri).filter(n => chs.some(c => c.n === n));
   const done = new Set(pre);
   for (const h of rows) if (chDone(h)) done.add(num(h.part));
@@ -621,20 +645,18 @@ function planWeek(s, w) {
   const wm = wordsMat(), gm = gramMat();
   if (wm) {
     const st = wordState(s, wm);
-    const pend = st.pages.flatMap(p => p.tests.filter(t => t.status === 'pending' && wk(t.last) < w).map(t => `ページ${p.n} ${t.test}`));
-    if (have.some(h => h.material === wm.id)) notes.push('単語：この週の分はもう出ています');
-    else if (pend.length) notes.push(`単語：先に${pend.join('・')}テストの点数を入れてください`);
-    else {
-      const p = st.pages.find(x => !x.passed);
-      if (!p) notes.push('単語：全部のページに合格しています');
-      else for (const t of p.tests.filter(x => x.status !== 'pass' && x.status !== 'pending')) {
-        rows.push({ material: wm.id, part: p.n, test: t.test, max: p.count, title: t.status === 'fail' ? `再テスト（前回 ${pct(t.last)}%）` : '' });
-      }
+    for (const t of TESTS) {
+      const tr = st.track[t], nx = tr.next;
+      if (have.some(h => h.material === wm.id && h.test === t)) notes.push(`単語（${t}）：この週の分はもう出ています`);
+      else if (!nx) notes.push(`単語（${t}）：全部のページに合格しています`);
+      else if (nx.status === 'pending' && wk(nx.last) < w) notes.push(`単語（${t}）：先にページ${nx.n}の${t}テストの点数を入れてください`);
+      else if (nx.status === 'pending') notes.push(`単語（${t}）：ページ${nx.n}はまだテスト前です`);
+      else rows.push({ material: wm.id, part: nx.n, test: t, max: nx.count, title: nx.status === 'fail' ? `再テスト（前回 ${pct(nx.last)}%）` : '' });
     }
   }
   if (gm) {
     const g = gramState(s, gm), pace = Math.max(1, Math.min(5, num(s.pace) || 1));
-    if (have.some(h => h.material === gm.id)) notes.push('文法：この週の分はもう出ています');
+    if (have.some(h => h.material === gm.id && !isReview(h))) notes.push('文法：この週の分はもう出ています');
     else if (!g.queue.length) notes.push('文法：全部の章が済んでいます');
     else for (const n of g.queue.slice(0, pace)) {
       const c = chapterOf(gm, n);
@@ -726,7 +748,7 @@ function studentsHtml() {
 /* ---- pieces shared by teacher and student rows ---- */
 function hwExtra(h) {
   const m = matOf(h.material), d = matData(m), out = [];
-  if (d && d.type === 'chapters') { const c = chapterOf(m, h.part); if (c && c.checks) out.push(c.checks); }
+  if (d && d.type === 'chapters' && !isReview(h)) { const c = chapterOf(m, h.part); if (c && c.checks) out.push(c.checks); }
   if (d && d.type === 'words' && h.test) out.push(TEST_HINT[h.test] || '');
   return out.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
 }
@@ -759,13 +781,13 @@ function hwTeacherLi(h) {
   </li>`;
 }
 function wordProgressHtml(s, m) {
-  const st = wordState(s, m), ok = st.pages.filter(p => p.passed).length;
-  const cell = t => t.status === 'pass' ? `<b class="ok">○</b>` : t.status === 'fail' ? `<b class="ng">×</b><small>${pct(t.last)}%</small>` : t.status === 'pending' ? '<span class="muted">テスト待ち</span>' : '<span class="muted">—</span>';
+  const st = wordState(s, m), n = st.pages.length;
+  const cell = t => t.status === 'pass' ? `<b class="ok">○</b>${t.pre ? '<small>登録時</small>' : ''}` : t.status === 'fail' ? `<b class="ng">×</b><small>${pct(t.last)}%</small>` : t.status === 'pending' ? '<span class="muted">テスト待ち</span>' : '<span class="muted">—</span>';
   return `<div class="prog-item">
-    <div class="ph"><b>${esc(m.name)}</b><span>${ok} / ${st.pages.length} ページ合格</span></div>
-    <div class="meter"><i class="g" style="width:${st.pages.length ? ok / st.pages.length * 100 : 0}%"></i></div>
+    <div class="ph"><b>${esc(m.name)}</b></div>
+    ${TESTS.map(t => { const tr = st.track[t]; return `<div class="track"><span class="tl">${t}<small>${esc(TEST_HINT[t])}</small></span><div class="meter"><i class="g" style="width:${n ? tr.passed / n * 100 : 0}%"></i></div><span class="tn">${tr.passed}/${n}${tr.next ? ` <small>つぎ p.${tr.next.n}</small>` : ' <small>完了</small>'}</span></div>`; }).join('')}
     <table class="ptable"><thead><tr><th></th>${TESTS.map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>
-      ${st.pages.map(p => `<tr class="${p.passed ? 'passed' : ''}"><th>ページ${p.n}<small>${p.count}語${p.pre ? '・登録時に合格' : ''}</small></th>${p.tests.map(t => `<td>${cell(t)}</td>`).join('')}</tr>`).join('')}
+      ${st.pages.map(p => `<tr><th>ページ${p.n}<small>${p.count}語</small></th>${p.tests.map(t => `<td>${cell(t)}</td>`).join('')}</tr>`).join('')}
     </tbody></table>
   </div>`;
 }
@@ -968,15 +990,23 @@ function hwFieldsHtml(prefix, h) {
   const m = matOf(h.material), d = matData(m), t = typeOf(m);
   if (t === 'words') return `<label class="f">ページ<select id="${prefix}-part">${d.pages.map(p => `<option value="${p.n}" ${num(h.part) === p.n ? 'selected' : ''}>ページ${p.n}（${p.words.length}語）</option>`).join('')}</select></label>
     <label class="f">テスト<select id="${prefix}-test">${TESTS.map(x => `<option value="${x}" ${(h.test || (num(h.part) == null ? '意味' : '')) === x ? 'selected' : ''}>${x}テスト</option>`).join('')}<option value="" ${num(h.part) != null && !h.test ? 'selected' : ''}>テストなし（覚えるだけ）</option></select></label>`;
-  if (t === 'chapters') return `<label class="f" style="grid-column:span 2">章<select id="${prefix}-part">${d.chapters.map(c => `<option value="${c.n}" ${num(h.part) === c.n ? 'selected' : ''}>${esc(chLabel(c))}${c.from ? `（${esc(chPages(c))}）` : ''}</option>`).join('')}</select></label>`;
+  if (t === 'chapters' && isReview(h)) return `${kindSel(prefix, REVIEW)}
+    <label class="f">ページ（から）<input id="${prefix}-from" type="number" inputmode="numeric" value="${h.from ?? ''}" placeholder="例：55" required></label>
+    <label class="f">ページ（まで）<input id="${prefix}-to" type="number" inputmode="numeric" value="${h.to ?? ''}" placeholder="例：57"></label>`;
+  if (t === 'chapters') return `${kindSel(prefix, '')}<label class="f" style="grid-column:span 2">章<select id="${prefix}-part">${d.chapters.map(c => `<option value="${c.n}" ${num(h.part) === c.n ? 'selected' : ''}>${esc(chLabel(c))}${c.from ? `（${esc(chPages(c))}）` : ''}</option>`).join('')}</select></label>`;
   return `<label class="f">範囲（から）<input id="${prefix}-from" type="number" inputmode="numeric" value="${h.from ?? ''}" placeholder="例：101"></label>
     <label class="f">範囲（まで）<input id="${prefix}-to" type="number" inputmode="numeric" value="${h.to ?? ''}" placeholder="例：200"></label>
     <label class="f">テストの満点<input id="${prefix}-max" type="number" inputmode="numeric" value="${h.max ?? ''}" placeholder="なし"></label>`;
 }
+const kindSel = (prefix, cur) => `<label class="f">種類<select id="${prefix}-gk" data-hwkind="${prefix}"><option value="" ${cur ? '' : 'selected'}>章を進める</option><option value="${REVIEW}" ${cur === REVIEW ? 'selected' : ''}>復習（ページを指定）</option></select></label>`;
 const fieldsBox = (prefix, h) => `<div id="${prefix}-fields" style="display:contents">${hwFieldsHtml(prefix, h)}</div>`;
 function readHwFields(prefix) {
   const mat = val(prefix + '-mat'), m = matOf(mat), t = typeOf(m);
   if (t === 'words') { const n = numVal(prefix + '-part'), p = pageOf(m, n), test = val(prefix + '-test'); return { material: mat, part: n, test, from: null, to: null, max: test && p ? p.words.length : null }; }
+  if (t === 'chapters' && val(prefix + '-gk') === REVIEW) {
+    const from = numVal(prefix + '-from'), to = numVal(prefix + '-to') ?? from, cs = chaptersIn(m, from, to);
+    return { material: mat, part: cs.length ? cs[0].n : null, test: REVIEW, from, to: to != null && from != null && to < from ? from : to, max: null };
+  }
   if (t === 'chapters') { const n = numVal(prefix + '-part'), c = chapterOf(m, n); return { material: mat, part: n, test: '', from: c ? c.from : null, to: c ? c.to : null, max: null }; }
   const from = numVal(prefix + '-from');
   return { material: mat, part: null, test: '', from, to: numVal(prefix + '-to') ?? from, max: numVal(prefix + '-max') };
@@ -1029,15 +1059,15 @@ function connectModal() {
 const CH_ST = ['', 'done', 'pri'], CH_LABEL = { '': '未', done: '済', pri: '優先' };
 function setupModal(s) {
   const gm = gramMat(), wm = wordsMat();
-  const gDone = new Set(numList(s && s.gDone)), gPri = new Set(numList(s && s.gPri)), wDone = new Set(numList(s && s.wDone));
+  const gDone = new Set(numList(s && s.gDone)), gPri = new Set(numList(s && s.gPri)), wPre = Object.fromEntries(TESTS.map(t => [t, preWords(s, t)]));
   const chs = gm ? matData(gm).chapters || [] : [], pages = wm ? matData(wm).pages || [] : [];
   openModal(`<h2>${s ? esc(s.name) + ' さんの学習の設定' : '生徒を追加'}</h2>
     <form id="f-setup" class="grid-form" data-id="${s ? esc(s.id) : ''}">
       ${s ? '' : `<label class="f">名前（呼び名でもOK）<input id="su-name" required maxlength="40" placeholder="例：たろう"></label>
       <label class="f">学年<input id="su-grade" maxlength="20" placeholder="例：中1"></label>`}
       ${gm ? `<label class="f">文法を1週に何章<select id="su-pace">${[1, 2, 3].map(n => `<option ${(num(s && s.pace) || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
-      ${wm ? `<div class="f" style="grid-column:1/-1">${esc(wm.name)}：もう合格しているページ
-        <div class="row">${pages.map(p => `<label class="pg"><input type="checkbox" name="su-w" value="${p.n}" ${wDone.has(p.n) ? 'checked' : ''}> ページ${p.n}<small>${p.words.length}語</small></label>`).join('')}</div></div>` : ''}
+      ${wm ? `<div class="f" style="grid-column:1/-1">${esc(wm.name)}：もう合格しているページ（意味と書き取りは別々に進みます）
+        ${TESTS.map(t => `<div class="row"><span class="wt">${t}</span>${pages.map(p => `<label class="pg"><input type="checkbox" name="su-w-${t}" value="${p.n}" ${wPre[t].has(p.n) ? 'checked' : ''}> ページ${p.n}<small>${p.words.length}語</small></label>`).join('')}</div>`).join('')}</div>` : ''}
       ${gm ? `<div class="f" style="grid-column:1/-1">${esc(gm.name)}：章を押すと「未 → 済 → 優先」と変わります
         <div class="row" style="gap:6px"><span class="note">まとめて：</span><select id="su-upto"><option value="">第○章まで済み…</option>${chs.map(c => `<option value="${c.n}">${c.n === 0 ? '序章' : '第' + c.n + '章'}まで済み</option>`).join('')}</select><button type="button" class="btn sm ghost" data-act="ch-clear">全部「未」にする</button></div>
         <div class="chgrid">${chs.map(c => { const st = gPri.has(c.n) ? 'pri' : gDone.has(c.n) ? 'done' : ''; return `<button type="button" class="chb ${st}" data-ch="${c.n}" data-st="${st}" aria-label="${esc(chLabel(c))}：${CH_LABEL[st]}"><b>${c.n === 0 ? '序' : c.n}</b><span>${esc(c.title)}</span><i>${CH_LABEL[st]}</i></button>`; }).join('')}</div>
@@ -1053,7 +1083,7 @@ function planModal(list) {
   pendingPlans = list.map(s => ({ s, ...planWeek(s, curWeek) }));
   const n = pendingPlans.reduce((a, p) => a + p.rows.length, 0);
   openModal(`<h2>${esc(weekLabel(curWeek))}の週の宿題</h2>
-    <p class="sub" style="margin:0">単語は合格したらつぎのページ、不合格なら同じページの再テスト。文法は「優先」の章から順に出します。</p>
+    <p class="sub" style="margin:0">単語は意味と書き取りが別々に進みます。合格したらつぎのページ、不合格なら同じページの再テスト。文法は「優先」の章から順に出します。</p>
     <div class="plan">${pendingPlans.map(p => `<div class="plan-s"><b>${esc(p.s.name)}</b>
       ${p.rows.length ? `<ul>${p.rows.map(r => `<li>${esc(hwTitle(r))}</li>`).join('')}</ul>` : ''}
       ${p.notes.map(x => `<div class="note">${esc(x)}</div>`).join('')}</div>`).join('')}</div>
@@ -1222,6 +1252,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.hwkind) { const pf = t.dataset.hwkind, box = document.getElementById(pf + '-fields'); if (box) box.innerHTML = hwFieldsHtml(pf, { material: val(pf + '-mat'), test: t.value }); return; }
   if (t.dataset.hwmat) { const box = document.getElementById(t.dataset.hwmat + '-fields'); if (box) box.innerHTML = hwFieldsHtml(t.dataset.hwmat, { material: t.value }); return; }
   if (t.id === 'imp' && t.files && t.files[0]) { importMaterials(t.files[0]); t.value = ''; return; }
   if (t.id === 'su-upto' && t.value !== '') { const n = +t.value; document.querySelectorAll('.chb').forEach(b => { if (+b.dataset.ch <= n) setChip(b, 'done'); }); t.value = ''; return; }
@@ -1256,10 +1287,12 @@ document.addEventListener('submit', async e => {
   } else if (f.id === 'f-hw') {
     const fields = readHwFields('nh'), title = val('nh-title');
     if (!fields.material && !title) { toast('教材か内容を入れてください'); return; }
+    if (fields.test === REVIEW && fields.from == null) { toast('復習するページを入れてください'); return; }
     put('homework', { id: uid('h'), student: curStudent, week: curWeek, ...fields, title, due: val('nh-due'), done: false, check: '' });
   } else if (f.id === 'f-bulk') {
     const ids = [...f.querySelectorAll('input[name="bk-s"]:checked')].map(x => x.value);
     const fields = readHwFields('bk'), title = val('bk-title');
+    if (fields.test === REVIEW && fields.from == null) { toast('復習するページを入れてください'); return; }
     if (!ids.length) { toast('生徒を選んでください'); return; }
     if (!fields.material && !title) { toast('教材か内容を入れてください'); return; }
     put('homework', ids.map(s => ({ id: uid('h'), student: s, week: curWeek, ...fields, title, due: val('bk-due'), done: false, check: '' })));
@@ -1277,7 +1310,9 @@ document.addEventListener('submit', async e => {
     const patch = {
       gDone: chips.filter(b => b.dataset.st === 'done').map(b => b.dataset.ch).join(','),
       gPri: chips.filter(b => b.dataset.st === 'pri').map(b => b.dataset.ch).join(','),
-      wDone: [...f.querySelectorAll('input[name="su-w"]:checked')].map(x => x.value).join(',')
+      wDoneM: [...f.querySelectorAll('input[name="su-w-意味"]:checked')].map(x => x.value).join(','),
+      wDoneK: [...f.querySelectorAll('input[name="su-w-書き取り"]:checked')].map(x => x.value).join(','),
+      wDone: ''
     };
     if (document.getElementById('su-pace')) patch.pace = numVal('su-pace');
     if (f.dataset.id) { put('students', { id: f.dataset.id, ...patch }); closeModal(); toast('保存しました'); }

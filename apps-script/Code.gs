@@ -14,7 +14,8 @@ const SHEETS = {
   students: { name: '生徒', cols: [
     ['id', 'ID'], ['name', '名前'], ['grade', '学年'], ['memo', 'メモ（生徒には見えません）'], ['token', '生徒用キー'],
     ['active', '在籍'], ['order', '並び順'],
-    ['gDone', '文法：済んだ章'], ['gPri', '文法：優先する章'], ['wDone', '単語：合格済みのページ'], ['pace', '文法：1週の章数'], ['updated', '更新']] },
+    ['gDone', '文法：済んだ章'], ['gPri', '文法：優先する章'], ['wDone', '単語：合格済みのページ'], ['pace', '文法：1週の章数'],
+    ['wDoneM', '単語：意味の合格済みページ'], ['wDoneK', '単語：書き取りの合格済みページ'], ['updated', '更新']] },
   materials: { name: '教材', cols: [
     ['id', 'ID'], ['name', '教材名'], ['kind', '種類'], ['unit', '単位'], ['total', '全体の数'], ['order', '並び順'],
     ['data', '中身（JSON）'], ['updated', '更新']] },
@@ -119,7 +120,7 @@ function teacher_(a, req) {
 
 /* ---------------- student ---------------- */
 function student_(a, req, me) {
-  const pub = { id: me.id, name: me.name, grade: me.grade, gDone: me.gDone, gPri: me.gPri, wDone: me.wDone, pace: me.pace };
+  const pub = { id: me.id, name: me.name, grade: me.grade, gDone: me.gDone, gPri: me.gPri, wDone: me.wDone, wDoneM: me.wDoneM, wDoneK: me.wDoneK, pace: me.pace };
   if (a === 'me') {
     return { ok: true, student: pub, materials: readRows_('materials'), homework: readRows_('homework').filter(h => h.student === me.id), settings: { className: setting_('className'), weekStart: setting_('weekStart'), passRate: setting_('passRate') }, now: Date.now() };
   }
