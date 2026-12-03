@@ -1,0 +1,4 @@
+tools/.mock-db.json
+.DS_Store
+# copied from printed teaching materials: keep out of any public repository
+kyozai/

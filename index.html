@@ -1,0 +1,1304 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="塾の宿題と、単語・文法の進み具合を先生と生徒で共有するアプリ。データは先生の Google スプレッドシートに保存されます。">
+<meta name="theme-color" content="#F3F2EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101217" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="宿題ノート">
+<title>宿題ノート</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+JP:wght@400;500;700&display=swap">
+<style>
+/* Same building blocks as まなび時刻表: phone = one column + bottom tabs; wide = top tabs.
+   Ink-blue accent (a school notebook); ○ green / △ amber / × red are the only loud colors. */
+:root {
+  --bg: #F3F2EE; --surface: #FFFFFF; --sunken: #EAE8E2; --ink: #15181F; --ink-2: #474D59; --muted: #767C87;
+  --rule: #DEDBD3; --rule-2: #C6C2B8; --accent: #2C4FA3; --accent-2: #223F86; --accent-soft: #E1E7F6; --on-accent: #FFFFFF;
+  --good: #1A8A5A; --mid: #C98200; --bad: #C8402F; --focus: #2A78D6;
+  --shadow: 0 1px 2px rgba(21,24,31,.05), 0 6px 18px rgba(21,24,31,.05);
+  --f-body: "IBM Plex Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --f-brand: "Dela Gothic One", "IBM Plex Sans JP", "Hiragino Sans", sans-serif;
+  --r: 14px; --r-sm: 9px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101217; --surface: #171A21; --sunken: #1F232B; --ink: #E9EBF0; --ink-2: #B4BAC6; --muted: #868D9A;
+    --rule: #2A2F38; --rule-2: #3A404B; --accent: #7F9CF0; --accent-2: #9DB3F5; --accent-soft: #1D2742; --on-accent: #0B1226;
+    --good: #3CC08A; --mid: #E3A53B; --bad: #F0705F; --focus: #5598e7; --shadow: 0 1px 0 rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101217; --surface: #171A21; --sunken: #1F232B; --ink: #E9EBF0; --ink-2: #B4BAC6; --muted: #868D9A;
+  --rule: #2A2F38; --rule-2: #3A404B; --accent: #7F9CF0; --accent-2: #9DB3F5; --accent-soft: #1D2742; --on-accent: #0B1226;
+  --good: #3CC08A; --mid: #E3A53B; --bad: #F0705F; --focus: #5598e7; --shadow: 0 1px 0 rgba(0,0,0,.25);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { font-family: var(--f-body); font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; line-height: 1.3; text-wrap: balance; }
+h2 { font-size: 1.12rem; }
+h3 { font-size: .96rem; }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.wrap { max-width: 1000px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.muted { color: var(--muted); }
+.sub { color: var(--ink-2); font-size: .85rem; }
+.note { color: var(--muted); font-size: .8rem; }
+
+/* top bar + tabs */
+.top { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--rule); padding-top: env(safe-area-inset-top, 0px); }
+.top .wrap { display: flex; align-items: center; gap: 10px; min-height: 56px; padding-block: 8px; flex-wrap: wrap; }
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand b { font-family: var(--f-brand); font-weight: 400; font-size: 1.2rem; white-space: nowrap; }
+.brand span { color: var(--ink-2); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chips { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; line-height: 1; padding: 6px 9px; border-radius: 999px; background: var(--sunken); color: var(--ink-2); border: 0; white-space: nowrap; }
+.chip .led { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.chip.ok .led { background: var(--good); }
+.chip.warn .led { background: var(--mid); }
+.chip.err .led { background: var(--bad); }
+.chip.demo { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.tabs { display: flex; gap: 4px; }
+.tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; color: var(--muted); padding: 6px 4px; border-radius: 10px; font-size: .72rem; font-weight: 500; white-space: nowrap; }
+.tab svg { width: 22px; height: 22px; }
+.tab[aria-current="page"] { color: var(--accent); }
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; background: var(--surface); border-top: 1px solid var(--rule); padding: 4px max(8px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(8px, env(safe-area-inset-left, 0px)); }
+.bottom-nav .tabs { max-width: 520px; margin: 0 auto; }
+.top-tabs { display: none; }
+main { padding-block: 16px calc(90px + env(safe-area-inset-bottom, 0px)); }
+body.no-tabs main { padding-bottom: 40px; }
+@media (min-width: 860px) {
+  .bottom-nav { display: none; }
+  .top-tabs { display: flex; margin-left: 8px; }
+  .top-tabs .tab { flex-direction: row; gap: 6px; font-size: .9rem; padding: 7px 12px; }
+  .top-tabs .tab svg { width: 18px; height: 18px; }
+  .top-tabs .tab[aria-current="page"] { background: var(--accent-soft); }
+  main { padding-bottom: 48px; }
+}
+
+/* panels, buttons, inputs */
+.view { display: grid; gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r); padding: 16px; box-shadow: var(--shadow); min-width: 0; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.btn { border: 1px solid var(--rule-2); background: var(--surface); border-radius: var(--r-sm); padding: 8px 14px; font-weight: 500; font-size: .9rem; white-space: nowrap; }
+.btn:hover { border-color: var(--ink-2); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.btn.primary:hover { background: var(--accent-2); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+.btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.btn.sm { padding: 5px 10px; font-size: .8rem; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.icon-btn { border: 0; background: transparent; color: var(--muted); width: 34px; height: 34px; border-radius: 8px; display: inline-grid; place-items: center; flex: none; }
+.icon-btn:hover { background: var(--sunken); color: var(--ink); }
+.icon-btn svg { width: 18px; height: 18px; }
+input[type="text"], input:not([type]), input[type="number"], input[type="date"], input[type="url"], input[type="password"], select, textarea {
+  border: 1px solid var(--rule-2); background: var(--surface); border-radius: var(--r-sm); padding: 8px 10px; min-width: 0; font-size: .92rem; width: 100%;
+}
+textarea { resize: vertical; }
+label.f { display: grid; gap: 4px; font-size: .8rem; color: var(--ink-2); min-width: 0; }
+.grid-form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items: end; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row.end { justify-content: flex-end; }
+
+/* week switcher */
+.weekbar { display: flex; align-items: center; gap: 6px; }
+.weekbar b { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: .95rem; min-width: 9.5em; text-align: center; }
+.weekbar .now { font-size: .72rem; color: var(--accent); font-weight: 700; }
+
+/* class board */
+.board { display: grid; gap: 0; }
+.brow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--rule); text-align: left; background: none; border-left: 0; border-right: 0; border-bottom: 0; width: 100%; }
+.brow:first-child { border-top: 0; }
+.brow:hover { background: var(--sunken); }
+.brow .who { font-weight: 700; display: flex; gap: 4px 8px; align-items: baseline; min-width: 0; flex-wrap: wrap; }
+.brow .who > :first-child { white-space: nowrap; }
+@media (min-width: 560px) { .brow { grid-template-columns: minmax(0, 1fr) auto; } }
+.brow .who small { color: var(--muted); font-weight: 400; font-size: .78rem; }
+.brow .nums { display: flex; gap: 12px; font-size: .78rem; color: var(--ink-2); }
+.brow .nums b { font-family: var(--f-mono); color: var(--ink); font-size: .95rem; }
+.brow .meter { grid-column: 1 / -1; }
+.meter { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; display: flex; }
+.meter i { display: block; height: 100%; }
+.meter i.g { background: var(--good); }
+.meter i.a { background: var(--accent); opacity: .55; }
+.flag { font-size: .7rem; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); white-space: nowrap; }
+.flag.blue { background: var(--accent-soft); color: var(--accent); }
+
+/* homework cards */
+.hw-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.hw { border: 1px solid var(--rule); border-radius: 12px; padding: 12px; display: grid; gap: 8px; background: var(--surface); }
+.hw.is-done { background: color-mix(in srgb, var(--good) 5%, var(--surface)); }
+.hw-top { display: flex; gap: 10px; align-items: flex-start; }
+.hw-main { flex: 1; min-width: 0; }
+.hw-title { font-weight: 700; overflow-wrap: anywhere; }
+.hw-meta { font-size: .78rem; color: var(--muted); display: flex; gap: 4px 10px; flex-wrap: wrap; }
+.hw-meta .late { color: var(--bad); font-weight: 700; }
+.kind { display: inline-block; font-size: .7rem; font-weight: 700; padding: 0 6px; border-radius: 4px; background: var(--sunken); color: var(--ink-2); margin-right: 6px; vertical-align: 1px; }
+.state { font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.state.yes { color: var(--good); }
+.state.no { color: var(--muted); font-weight: 500; }
+.t-ctrl { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 520px) { .t-ctrl { grid-template-columns: auto minmax(0, 1fr); } .t-ctrl .cmt { grid-column: 1 / -1; } .t-ctrl .del { grid-column: 2; justify-self: end; grid-row: 1; } }
+.marks { display: inline-flex; gap: 2px; background: var(--sunken); border-radius: 8px; padding: 2px; }
+.marks button { border: 0; background: transparent; width: 34px; height: 30px; border-radius: 6px; font-size: 1rem; color: var(--muted); }
+.marks button[aria-pressed="true"] { background: var(--surface); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
+.marks button[data-m="○"][aria-pressed="true"] { color: var(--good); }
+.marks button[data-m="△"][aria-pressed="true"] { color: var(--mid); }
+.marks button[data-m="×"][aria-pressed="true"] { color: var(--bad); }
+.score { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; color: var(--muted); }
+.score input { width: 3.6em; padding: 6px; text-align: center; font-family: var(--f-mono); }
+.cmt input { font-size: .85rem; }
+.result { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: .85rem; padding: 8px 10px; border-radius: 9px; background: var(--sunken); }
+.result .m { font-size: 1.2rem; font-weight: 700; line-height: 1; }
+.result .m.g { color: var(--good); } .result .m.a { color: var(--mid); } .result .m.b { color: var(--bad); }
+.snote { font-size: .82rem; color: var(--ink-2); background: var(--accent-soft); border-radius: 8px; padding: 6px 10px; overflow-wrap: anywhere; }
+.snote b { color: var(--accent); font-size: .72rem; margin-right: 6px; }
+
+/* big check for students */
+.chk { position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; cursor: pointer; }
+.chk input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.chk .box { width: 28px; height: 28px; border: 2px solid var(--rule-2); border-radius: 8px; display: grid; place-items: center; background: var(--surface); transition: background .12s, border-color .12s; }
+.chk input:checked + .box { background: var(--good); border-color: var(--good); }
+.chk input:checked + .box::after { content: ""; width: 12px; height: 7px; border-left: 3px solid #fff; border-bottom: 3px solid #fff; transform: translateY(-2px) rotate(-45deg); }
+.chk input:focus-visible + .box { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* progress */
+.prog { display: grid; gap: 12px; }
+.prog-item { display: grid; gap: 4px; }
+.prog-item .ph { display: flex; justify-content: space-between; gap: 8px; font-size: .86rem; }
+.prog-item .ph b { overflow-wrap: anywhere; }
+.prog-item .ph span { font-family: var(--f-mono); color: var(--ink-2); white-space: nowrap; font-size: .8rem; }
+.prog-item .meter { height: 8px; }
+.ptable { width: 100%; border-collapse: collapse; font-size: .82rem; margin-top: 4px; }
+.ptable th, .ptable td { padding: 4px 6px; border-bottom: 1px solid var(--rule); text-align: center; }
+.ptable thead th { font-size: .72rem; color: var(--muted); font-weight: 500; }
+.ptable tbody th { text-align: left; font-weight: 600; white-space: nowrap; }
+.ptable tbody th small { display: block; color: var(--muted); font-weight: 400; font-size: .7rem; }
+.ptable td small { color: var(--muted); margin-left: 4px; font-family: var(--f-mono); }
+.ptable tr.passed th { color: var(--good); }
+.ok { color: var(--good); } .ng { color: var(--bad); }
+.pass { font-weight: 700; font-size: .72rem; padding: 0 6px; border-radius: 4px; }
+.pass.ok { background: color-mix(in srgb, var(--good) 14%, transparent); }
+.pass.ng { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.chips-row { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+.chn { min-width: 24px; height: 22px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; font-family: var(--f-mono); font-size: .72rem; background: var(--sunken); color: var(--muted); }
+.chn.done { background: var(--good); color: #fff; }
+.chn.pri { background: var(--accent-soft); color: var(--accent); font-weight: 700; outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+.scores { display: flex; gap: 6px; flex-wrap: wrap; font-size: .74rem; color: var(--muted); }
+.scores span { font-family: var(--f-mono); background: var(--sunken); border-radius: 5px; padding: 0 6px; color: var(--ink-2); }
+
+/* lists */
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; gap: 10px; align-items: center; padding: 9px 2px; border-top: 1px solid var(--rule); }
+.list li:first-child { border-top: 0; }
+.list .grow { flex: 1; min-width: 0; }
+.list .grow small { color: var(--muted); display: block; font-size: .76rem; }
+.empty { color: var(--muted); font-size: .88rem; padding: 10px 2px; }
+.linkbox { display: flex; gap: 8px; }
+.linkbox input { font-family: var(--f-mono); font-size: .75rem; }
+.back { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); background: none; border: 0; padding: 0; font-weight: 600; font-size: .9rem; }
+.back svg { width: 18px; height: 18px; flex: none; }
+.check-list { display: grid; gap: 4px; max-height: 220px; overflow: auto; padding: 6px 10px; border: 1px solid var(--rule); border-radius: var(--r-sm); }
+.check-list label { display: flex; gap: 8px; align-items: center; font-size: .9rem; }
+
+/* welcome */
+.hero { text-align: center; padding: 32px 16px; display: grid; gap: 12px; justify-items: center; }
+.hero h1 { font-family: var(--f-brand); font-weight: 400; font-size: 1.8rem; }
+.hero p { margin: 0; color: var(--ink-2); max-width: 34em; }
+.choice { display: grid; gap: 10px; width: min(420px, 100%); }
+.choice .btn { padding: 12px 16px; font-size: 1rem; }
+
+/* setup, plan, word list, print */
+.pg { display: inline-flex; gap: 6px; align-items: center; font-size: .88rem; padding: 4px 10px 4px 6px; border: 1px solid var(--rule); border-radius: 8px; }
+.pg small { color: var(--muted); }
+.chgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 6px 0; }
+.chb { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; text-align: left; border: 1px solid var(--rule-2); background: var(--surface); border-radius: 8px; padding: 6px 8px; font-size: .78rem; }
+.chb b { font-family: var(--f-mono); min-width: 1.6em; }
+.chb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.chb i { font-style: normal; font-size: .7rem; font-weight: 700; color: var(--muted); }
+.chb.done { background: color-mix(in srgb, var(--good) 12%, var(--surface)); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+.chb.done i { color: var(--good); }
+.chb.pri { background: var(--accent-soft); border-color: var(--accent); }
+.chb.pri i { color: var(--accent); }
+.plan { display: grid; gap: 10px; max-height: 55dvh; overflow: auto; }
+.plan-s { border: 1px solid var(--rule); border-radius: 10px; padding: 8px 12px; }
+.plan-s ul { margin: 4px 0 0; padding-left: 1.2em; font-size: .88rem; }
+.toc summary { cursor: pointer; color: var(--accent); font-size: .82rem; margin-top: 4px; }
+.toc ol { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; font-size: .82rem; }
+.toc li small { display: block; color: var(--muted); }
+.seg button { width: auto; padding: 0 10px; font-size: .8rem; }
+.wlist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 2px; }
+@media (min-width: 520px) { .wlist { grid-template-columns: 1fr 1fr; column-gap: 12px; } }
+.wlist .wcat { grid-column: 1 / -1; font-size: .72rem; color: var(--muted); font-weight: 700; padding: 8px 2px 2px; }
+.wlist .w { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; text-align: left; border: 0; border-bottom: 1px solid var(--rule); background: none; padding: 7px 4px; font-size: .92rem; }
+.wlist .w .en { font-weight: 600; }
+.wlist .w .ja { color: var(--ink-2); font-size: .86rem; }
+.wlist.hide-en .w:not(.shown) .en, .wlist.hide-ja .w:not(.shown) .ja { color: transparent; background: var(--sunken); border-radius: 5px; }
+#print-root { display: none; }
+@media print {
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block; color: #000; background: #fff; }
+  @page { size: A4; margin: 12mm; }
+}
+.sheet { font-family: var(--f-body); line-height: 1.35; }
+.sheet .sh-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1.5pt solid #000; padding-bottom: 2mm; }
+.sheet h1 { font-size: 14pt; margin: 0; }
+.sheet .sh-head span { font-size: 9pt; }
+.sheet .sh-name { display: flex; gap: 12mm; font-size: 10pt; padding: 3mm 0; }
+.sheet .sh-name span:nth-child(2) { flex: 1; border-bottom: .6pt solid #000; }
+.sheet .qs { columns: 2; column-gap: 8mm; margin: 0; padding-left: 2.2em; font-size: 10pt; }
+.sheet .qs li { break-inside: avoid; padding: 1mm 0; border-bottom: .4pt solid #999; display: list-item; }
+.sheet .qs li b { display: inline-block; min-width: 46%; font-weight: 600; }
+.sheet .qs li span { color: #c00; font-size: 9.5pt; }
+
+/* modal + toast */
+.modal-back { position: fixed; inset: 0; background: rgba(10,12,18,.45); z-index: 40; display: grid; place-items: end center; }
+@media (min-width: 600px) { .modal-back { place-items: center; } }
+.modal { background: var(--surface); width: min(560px, 100%); max-height: 90dvh; overflow: auto; border-radius: 16px 16px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 12px; }
+@media (min-width: 600px) { .modal { border-radius: 16px; } }
+.toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: .86rem; z-index: 50; max-width: calc(100% - 32px); text-align: center; }
+@media (min-width: 860px) { .toast { bottom: 28px; } }
+.banner { border-radius: var(--r); padding: 12px 14px; background: color-mix(in srgb, var(--mid) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--mid) 40%, transparent); font-size: .88rem; }
+.banner.err { background: color-mix(in srgb, var(--bad) 10%, var(--surface)); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand"><b>宿題ノート</b><span id="hdr-sub"></span></div>
+  <nav class="tabs top-tabs" id="top-tabs" aria-label="画面切り替え"></nav>
+  <div class="chips"><span class="chip" id="hdr-sync" hidden></span></div>
+</div></header>
+<main class="wrap" id="main"></main>
+<nav class="bottom-nav" id="bottom-nav" aria-label="画面切り替え"><div class="tabs" id="bottom-tabs"></div></nav>
+<div id="modal-root"></div>
+<div id="print-root"></div>
+
+<script>
+'use strict';
+/* ================= small helpers ================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
+const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
+const todayStr = () => ymd(new Date());
+const WD = '日月火水木金土';
+const md = s => { if (!s) return ''; const d = parseYmd(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const mdw = s => { if (!s) return ''; const d = parseYmd(s); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const randKey = n => { const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', a = new Uint8Array(n); crypto.getRandomValues(a); return [...a].map(x => abc[x % abc.length]).join(''); };
+const lsGet = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } };
+const lsDel = k => { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } };
+let toastTimer;
+function toast(msg) {
+  let el = $('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+const ICON = {
+  board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h4M7 17h7"/></svg>',
+  people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.8-3.2 3-5 5.5-5s4.7 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c2.2-.3 4.2 1.2 5 4.3"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+  right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>'
+};
+
+/* ================= config & local data ================= */
+const K_CONF = 'shukudai-conf', K_OUT = 'shukudai-outbox', K_DEMO = 'shukudai-demo-db';
+let conf = lsGet(K_CONF, null);   // { role: 'teacher'|'student', demo?, api?, key?, token? }
+const cacheKey = () => 'shukudai-cache-' + (conf ? conf.role + (conf.demo ? '-demo' : '') : 'none');
+let data = { students: [], materials: [], homework: [], settings: {}, student: null };
+let outbox = lsGet(K_OUT, []);
+let sync = 'idle', syncErr = '', lastLoad = 0, previewToken = null;
+
+// a link like  …/#api=<script URL>&s=<student key>  (or &k=<teacher key>) sets the app up on this device
+(function readLink() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const api = h.get('api'), s = h.get('s'), k = h.get('k');
+  if (api && s && conf && conf.role === 'teacher' && !conf.demo) {
+    previewToken = s;   // the teacher's own device: show that student's page instead of switching this device to the student
+  } else if (api && (s || k)) {
+    const next = s ? { role: 'student', api, token: s } : { role: 'teacher', api, key: k };
+    if (!conf || conf.api !== next.api || conf.token !== next.token || conf.key !== next.key) { outbox = []; lsSet(K_OUT, outbox); }
+    conf = next; lsSet(K_CONF, conf);
+  }
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);   // keep the key out of the address bar
+})();
+if (conf) { const c = lsGet(cacheKey(), null); if (c) data = { ...data, ...c }; }
+
+/* ================= server (Apps Script) or the built-in demo ================= */
+async function send(body) {
+  if (conf.demo) return Demo.handle(JSON.parse(JSON.stringify(body)));
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+  try {
+    // text/plain keeps this a "simple" request, so Apps Script needs no CORS preflight
+    const res = await fetch(conf.api, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', signal: ctl.signal });
+    const txt = await res.text();
+    try { return JSON.parse(txt); } catch (e) { return { ok: false, error: 'bad-response', status: res.status }; }
+  } finally { clearTimeout(t); }
+}
+const auth = () => conf.role === 'teacher' ? { k: conf.key || '' } : { t: conf.token || '' };
+
+const ERR = {
+  'teacher-key': '先生用キーが合っていません。「設定」で入れ直してください。',
+  'student-key': 'このリンクは使えなくなっています。先生に新しいリンクをもらってください。',
+  'bad-response': 'スプレッドシートから正しい返事がありません。ウェブアプリの URL と公開の設定を確かめてください。',
+  'no-key': 'キーが設定されていません。'
+};
+const fatal = e => e === 'teacher-key' || e === 'student-key' || e === 'bad-response' || e === 'no-key';
+
+async function load(quiet) {
+  if (!conf) return;
+  if (!quiet) setSync('loading');
+  try {
+    const r = await send({ a: conf.role === 'teacher' ? 'load' : 'me', ...auth() });
+    if (!r.ok) { setSync('error', r.error); render(); return; }
+    data = conf.role === 'teacher'
+      ? { students: r.students || [], materials: r.materials || [], homework: r.homework || [], settings: r.settings || {}, student: null }
+      : { students: [], materials: r.materials || [], homework: r.homework || [], settings: r.settings || {}, student: r.student };
+    for (const op of outbox) applyLocal(op);   // unsent changes stay visible
+    lastLoad = Date.now();
+    if (previewToken) { const st = data.students.find(x => x.token === previewToken); previewToken = null; if (st) { previewAs = st.id; toast('先生の端末なので、生徒の画面を確認用に出しています'); } }
+    curWeek = weekMoved && curWeek ? weekOf(curWeek) : thisWeek();
+    lsSet(cacheKey(), data);
+    setSync(outbox.length ? 'pending' : 'ok');
+    render();
+    if (outbox.length) flush();
+  } catch (e) { lastLoad = Date.now(); setSync('offline'); render(); }   // try again in a minute, not every 15 s
+}
+
+// every change: show it at once, queue it, and send in order (kept across reloads while offline)
+function commit(op) {
+  applyLocal(op);
+  outbox.push(op); lsSet(K_OUT, outbox); lsSet(cacheKey(), data);
+  render(); flush();
+}
+let flushing = false;
+async function flush() {
+  if (flushing || !conf) return;
+  flushing = true;
+  try {
+    while (outbox.length) {
+      setSync('pending');
+      let r;
+      try { r = await send({ ...outbox[0], ...auth() }); } catch (e) { setSync('offline'); return; }
+      const op = outbox.shift(); lsSet(K_OUT, outbox);
+      if (!r.ok) {
+        if (fatal(r.error)) { outbox.unshift(op); lsSet(K_OUT, outbox); setSync('error', r.error); render(); return; }
+        toast('保存できなかった変更があります（' + (r.error || 'error') + '）');
+        continue;
+      }
+      // take the server's copy (e.g. a new student key) unless a later change to the same row is still waiting
+      for (const row of r.rows || []) if (!outbox.some(o => touches(o, op.table || 'homework', row.id))) mergeRow(op.table || 'homework', row);
+      if (r.settings) data.settings = r.settings;
+      lsSet(cacheKey(), data);
+    }
+    setSync('ok'); render();
+  } finally { flushing = false; }
+}
+const touches = (o, table, id) => (o.table || 'homework') === table && ((o.rows || []).some(x => x.id === id) || o.id === id || (o.ids || []).includes(id));
+function mergeRow(table, row) {
+  const list = data[table]; if (!list) return;
+  const i = list.findIndex(x => x.id === row.id);
+  if (i >= 0) list[i] = { ...list[i], ...row }; else list.push(row);
+}
+function applyLocal(op) {
+  if (op.a === 'put') for (const row of op.rows) mergeRow(op.table, { ...row });
+  else if (op.a === 'del') {
+    const ids = new Set(op.ids);
+    data[op.table] = data[op.table].filter(x => !ids.has(x.id));
+    if (op.table === 'students') data.homework = data.homework.filter(h => !ids.has(h.student));
+  } else if (op.a === 'done') {
+    const h = data.homework.find(x => x.id === op.id);
+    if (h) { if ('done' in op) { h.done = op.done; h.doneAt = op.done ? todayStr() : ''; } if ('note' in op) h.note = op.note; }
+  } else if (op.a === 'settings') data.settings = { ...data.settings, ...op.values };
+}
+const put = (table, rows) => commit({ a: 'put', table, rows: Array.isArray(rows) ? rows : [rows] });
+const del = (table, ids) => commit({ a: 'del', table, ids: Array.isArray(ids) ? ids : [ids] });
+
+function setSync(s, err) {
+  sync = s; syncErr = err || '';
+  const el = $('#hdr-sync'); if (!el || !conf) return;
+  el.hidden = false;
+  if (conf.demo) { el.className = 'chip demo'; el.textContent = 'お試し'; return; }
+  const map = { idle: ['', '—'], loading: ['warn', '読み込み中'], pending: ['warn', `送信待ち ${outbox.length}`], ok: ['ok', '保存済み'], offline: ['warn', outbox.length ? `オフライン・未送信 ${outbox.length}` : 'オフライン'], error: ['err', 'つながりません'] };
+  const [cls, label] = map[s] || map.idle;
+  el.className = 'chip ' + cls; el.innerHTML = `<span class="led"></span>${esc(label)}`;
+}
+
+/* ================= built-in demo (same rules as Code.gs, kept in this browser) ================= */
+const Demo = {
+  db() { return lsGet(K_DEMO, null) || this.seed(); },
+  save(db) { lsSet(K_DEMO, db); },
+  seed(generic = true) {
+    const ws = weekOf(todayStr(), 1), prev = addDays(ws, -7), next = addDays(ws, 7);
+    const st = [['s1', '生徒A', '中1', '0,1,2,3,4', '7', ''], ['s2', '生徒B', '中1', '0,1,2,3,4,5,6', '', ''], ['s3', '生徒C', '中1', '0,1,2,3,4,5,6,7,8,9', '15,21', '1']]
+      .map(([id, name, grade, gDone, gPri, wDone], i) => ({ id, name, grade, memo: '', token: randKey(20), active: true, order: i, gDone, gPri, wDone, pace: 1 }));
+    if (!generic) { const db = { students: st, materials: [], homework: [], settings: { className: 'お試しクラス', weekStart: '1', passRate: '80' } }; this.save(db); return db; }
+    const mt = [
+      { id: 'm1', name: '英単語帳（例）', kind: '単語', unit: 'No.', total: 1800, order: 0 },
+      { id: 'm2', name: '英文法問題集（例）', kind: '文法', unit: 'Unit', total: 40, order: 1 },
+      { id: 'm3', name: '長文プリント（例）', kind: '長文', unit: '', total: null, order: 2 }];
+    const hw = [];
+    const add = (s, week, m, from, to, extra = {}) => hw.push({ id: uid('h'), student: s, week, material: m, title: '', from, to, due: addDays(week, 6), done: false, doneAt: '', note: '', check: '', score: null, max: null, comment: '', ...extra });
+    add('s1', prev, 'm1', 1, 100, { done: true, doneAt: addDays(prev, 4), check: '○', score: 18, max: 20, comment: 'よくできました' });
+    add('s1', prev, 'm2', 1, 2, { done: true, doneAt: addDays(prev, 5), check: '△', comment: 'Unit 2 の比較をもう一度' });
+    add('s2', prev, 'm1', 1, 100, { done: true, doneAt: addDays(prev, 3), check: '○', score: 15, max: 20 });
+    add('s2', prev, 'm2', 1, 2, { done: false, check: '×', comment: '来週までに' });
+    add('s3', prev, 'm1', 201, 300, { done: true, doneAt: addDays(prev, 6), check: '○', score: 20, max: 20 });
+    for (const s of ['s1', 's2']) { add(s, ws, 'm1', 101, 200, { max: 20 }); add(s, ws, 'm2', 3, 4); }
+    add('s3', ws, 'm1', 301, 400, { max: 20 }); add('s3', ws, 'm3', null, null, { title: '長文プリント No.5' });
+    hw[5].done = true; hw[5].doneAt = todayStr(); hw[5].note = '18番の訳がわからなかった';
+    add('s1', next, 'm1', 201, 300, { max: 20 });
+    const db = { students: st, materials: mt, homework: hw, settings: { className: 'お試しクラス', weekStart: '1', passRate: '80' } };
+    this.save(db); return db;
+  },
+  handle(req) {
+    const db = this.db();
+    if (req.k != null) {
+      if (req.a === 'load') return { ok: true, ...JSON.parse(JSON.stringify(db)) };
+      if (req.a === 'put') {
+        const out = [];
+        for (const p of req.rows) {
+          let r = db[req.table].find(x => x.id === p.id);
+          if (!r) { r = { id: p.id || uid(req.table[0]) }; if (req.table === 'students') { r.token = randKey(20); r.active = true; } db[req.table].push(r); }
+          for (const k in p) if (k !== 'id' && !(k === 'token' && !p.token)) r[k] = p[k];
+          out.push({ ...r });
+        }
+        this.save(db); return { ok: true, rows: out };
+      }
+      if (req.a === 'del') {
+        const ids = new Set(req.ids);
+        db[req.table] = db[req.table].filter(x => !ids.has(x.id));
+        if (req.table === 'students') db.homework = db.homework.filter(h => !ids.has(h.student));
+        this.save(db); return { ok: true };
+      }
+      if (req.a === 'settings') { db.settings = { ...db.settings, ...req.values }; this.save(db); return { ok: true, settings: db.settings }; }
+      return { ok: false, error: 'unknown-action' };
+    }
+    const me = db.students.find(s => s.token === req.t && s.active !== false);
+    if (!me) return { ok: false, error: 'student-key' };
+    if (req.a === 'me') return { ok: true, student: { id: me.id, name: me.name, grade: me.grade }, materials: db.materials, homework: db.homework.filter(h => h.student === me.id), settings: db.settings };
+    if (req.a === 'done') {
+      const h = db.homework.find(x => x.id === req.id && x.student === me.id);
+      if (!h) return { ok: false, error: 'not-yours' };
+      if ('done' in req) { h.done = !!req.done; h.doneAt = req.done ? todayStr() : ''; }
+      if ('note' in req) h.note = req.note;
+      this.save(db); return { ok: true, rows: [{ ...h }] };
+    }
+    return { ok: false, error: 'unknown-action' };
+  }
+};
+
+/* ================= domain ================= */
+const weekStart = () => { const n = parseInt((data.settings || {}).weekStart, 10); return n >= 0 && n <= 6 ? n : 1; };
+function weekOf(s, ws = weekStart()) { const d = parseYmd(s); const back = (d.getDay() - ws + 7) % 7; d.setDate(d.getDate() - back); return ymd(d); }
+const thisWeek = () => weekOf(todayStr());
+// a stored week follows the current 週のはじまり even if that was changed later: it goes to the week holding most of its days
+const wk = h => h.week ? weekOf(addDays(h.week, 3)) : thisWeek();
+const weekLabel = w => `${md(w)}〜${md(addDays(w, 6))}`;
+const matOf = id => data.materials.find(m => m.id === id) || null;
+const stuOf = id => data.students.find(s => s.id === id) || null;
+const byOrder = (a, b) => ((a.order ?? 999) - (b.order ?? 999)) || String(a.name).localeCompare(String(b.name), 'ja');
+const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+function rangeText(h, m) {
+  const f = num(h.from), t = num(h.to);
+  if (f == null && t == null) return '';
+  const u = (m && m.unit) || '';
+  const r = f != null && t != null && f !== t ? `${f}〜${t}` : `${f ?? t}`;
+  return u === 'ページ' || u === 'p.' ? `p.${r}` : `${u}${/[A-Za-z.]$/.test(u) && !u.endsWith('.') ? ' ' : ''}${r}`;
+}
+function hwTitle(h) {
+  const m = matOf(h.material), d = matData(m);
+  if (d && num(h.part) != null) {
+    if (d.type === 'words') { const p = pageOf(m, h.part); return `${m.name} ページ${h.part}${h.test ? ` ${h.test}テスト` : ''}${p ? `（${p.words.length}語）` : ''}${h.title ? ' ' + h.title : ''}`; }
+    if (d.type === 'chapters') { const c = chapterOf(m, h.part); return `${m.name} ${c ? chLabel(c) : '第' + h.part + '章'}${c && c.from ? `（${chPages(c)}）` : ''}${h.title ? ' ' + h.title : ''}`; }
+  }
+  const r = rangeText(h, m);
+  return [m ? m.name : '', r, h.title].filter(Boolean).join(' ');
+}
+const isDone = h => !!h.done;
+const isLate = h => !h.done && ((h.due && h.due < todayStr()) || (!h.due && addDays(h.week, 6) < todayStr())) && !superseded(h);
+// what share of a material has been finished: union of done/○ ranges against its size
+function progressOf(sid, m) {
+  const rows = data.homework.filter(h => h.student === sid && h.material === m.id);
+  const ok = rows.filter(h => (h.done || h.check === '○') && h.check !== '×' && num(h.from) != null);
+  const iv = ok.map(h => [num(h.from), num(h.to) ?? num(h.from)]).map(([a, b]) => a <= b ? [a, b] : [b, a]).sort((p, q) => p[0] - q[0]);
+  let covered = 0, cur = null, top = 0;
+  for (const [a, b] of iv) { top = Math.max(top, b); if (!cur || a > cur[1] + 1) { if (cur) covered += cur[1] - cur[0] + 1; cur = [a, b]; } else cur[1] = Math.max(cur[1], b); }
+  if (cur) covered += cur[1] - cur[0] + 1;
+  const scores = rows.filter(h => num(h.score) != null).sort((a, b) => String(a.week).localeCompare(String(b.week))).slice(-6).map(h => `${h.score}${num(h.max) ? '/' + h.max : ''}`);
+  const total = num(m.total);
+  return { covered, top, total, pct: total ? Math.min(100, covered / total * 100) : null, count: rows.length, doneCount: rows.filter(isDone).length, scores };
+}
+function weekStats(sid, w) {
+  const rows = data.homework.filter(h => h.student === sid && wk(h) === w);
+  const sc = rows.filter(h => num(h.score) != null && num(h.max));
+  return { n: rows.length, done: rows.filter(isDone).length, checked: rows.filter(h => h.check).length, unchecked: rows.filter(h => h.done && !h.check).length,
+    notes: rows.filter(h => h.note).length, avg: sc.length ? Math.round(sc.reduce((a, h) => a + h.score / h.max, 0) / sc.length * 100) : null,
+    lateBefore: data.homework.filter(h => h.student === sid && wk(h) < w && isLate(h)).length };
+}
+
+/* ================= curriculum: word pages and grammar chapters ================= */
+// a material may carry its contents as JSON in `data`: {type:'words', pages:[{n,title,words:[{en,ja,cat}]}]} or {type:'chapters', chapters:[{n,title,from,to,sections,checks}]}
+const dataCache = new Map();
+function matData(m) {
+  if (!m || !m.data) return null;
+  if (typeof m.data === 'object') return m.data;
+  if (!dataCache.has(m.data)) { let d = null; try { d = JSON.parse(m.data); } catch (e) { /* not JSON */ } dataCache.set(m.data, d); }
+  return dataCache.get(m.data);
+}
+const typeOf = m => (matData(m) || {}).type || '';
+const wordsMat = () => data.materials.slice().sort(byOrder).find(m => typeOf(m) === 'words') || null;
+const gramMat = () => data.materials.slice().sort(byOrder).find(m => typeOf(m) === 'chapters') || null;
+const pageOf = (m, n) => ((matData(m) || {}).pages || []).find(p => p.n === num(n)) || null;
+const chapterOf = (m, n) => ((matData(m) || {}).chapters || []).find(c => c.n === num(n)) || null;
+const chLabel = c => !c ? '' : c.n === 0 ? c.title : `第${c.n}章 ${c.title}`;
+const chPages = c => c && c.from ? `p.${c.from}〜${c.to || ''}` : '';
+const numList = v => String(v ?? '').split(/[,、\s]+/).map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+const TESTS = ['意味', '書き取り'];
+const TEST_HINT = { '意味': '英語を見て意味を書く', '書き取り': '意味を見て英語を書く' };
+const passRate = () => { const n = parseFloat((data.settings || {}).passRate); return n > 0 && n <= 100 ? n : 80; };
+const scored = h => num(h.score) != null && num(h.max) > 0;
+const pct = h => Math.round(h.score / h.max * 100);
+const passed = h => scored(h) && h.score / h.max * 100 >= passRate();
+const fullStudent = sid => conf && conf.role === 'student' ? data.student : stuOf(sid);
+const sameItem = (a, b) => a.student === b.student && a.material === b.material && num(a.part) != null && num(a.part) === num(b.part) && (a.test || '') === (b.test || '');
+// an item given again in a later week replaces the old one (so the old one is not "left over")
+const superseded = h => num(h.part) != null && data.homework.some(o => o !== h && sameItem(o, h) && wk(o) > wk(h));
+const byWeek = (a, b) => String(wk(a)).localeCompare(String(wk(b))) || String(a.updated || '').localeCompare(String(b.updated || ''));
+
+// word pages: a page is passed when both tests (意味・書き取り) have been passed once (or it was marked passed at registration)
+function wordState(s, m) {
+  const pre = new Set(numList(s && s.wDone));
+  const rows = data.homework.filter(h => h.student === s.id && h.material === m.id && num(h.part) != null && h.test).sort(byWeek);
+  const pages = ((matData(m) || {}).pages || []).map(p => {
+    const tests = TESTS.map(t => {
+      const mine = rows.filter(h => num(h.part) === p.n && h.test === t), last = mine[mine.length - 1] || null;
+      const status = pre.has(p.n) || mine.some(passed) ? 'pass' : !last ? 'none' : scored(last) ? 'fail' : 'pending';
+      return { test: t, status, last, tries: mine.filter(scored).length };
+    });
+    return { n: p.n, title: p.title, count: p.words.length, pre: pre.has(p.n), tests, passed: tests.every(t => t.status === 'pass') };
+  });
+  return { pages };
+}
+// grammar: chapters done at registration + chapters finished as homework; priority chapters come first
+const chDone = h => h.check === '○' || h.check === '△' || (!!h.done && h.check !== '×');
+function gramState(s, m) {
+  const chs = (matData(m) || {}).chapters || [];
+  const rows = data.homework.filter(h => h.student === s.id && h.material === m.id && num(h.part) != null);
+  const pre = new Set(numList(s && s.gDone)), pri = numList(s && s.gPri).filter(n => chs.some(c => c.n === n));
+  const done = new Set(pre);
+  for (const h of rows) if (chDone(h)) done.add(num(h.part));
+  const tried = new Set(rows.map(h => num(h.part)));
+  const rest = chs.map(c => c.n).filter(n => !done.has(n));
+  const queue = [...pri.filter(n => !done.has(n)), ...rest.filter(n => !pri.includes(n))];
+  return { chs, done, pre, pri: new Set(pri), queue, tried, total: chs.length };
+}
+// what to give a student for week w
+function planWeek(s, w) {
+  const rows = [], notes = [], due = addDays(w, 6);
+  const have = data.homework.filter(h => h.student === s.id && wk(h) === w);
+  const wm = wordsMat(), gm = gramMat();
+  if (wm) {
+    const st = wordState(s, wm);
+    const pend = st.pages.flatMap(p => p.tests.filter(t => t.status === 'pending' && wk(t.last) < w).map(t => `ページ${p.n} ${t.test}`));
+    if (have.some(h => h.material === wm.id)) notes.push('単語：この週の分はもう出ています');
+    else if (pend.length) notes.push(`単語：先に${pend.join('・')}テストの点数を入れてください`);
+    else {
+      const p = st.pages.find(x => !x.passed);
+      if (!p) notes.push('単語：全部のページに合格しています');
+      else for (const t of p.tests.filter(x => x.status !== 'pass' && x.status !== 'pending')) {
+        rows.push({ material: wm.id, part: p.n, test: t.test, max: p.count, title: t.status === 'fail' ? `再テスト（前回 ${pct(t.last)}%）` : '' });
+      }
+    }
+  }
+  if (gm) {
+    const g = gramState(s, gm), pace = Math.max(1, Math.min(5, num(s.pace) || 1));
+    if (have.some(h => h.material === gm.id)) notes.push('文法：この週の分はもう出ています');
+    else if (!g.queue.length) notes.push('文法：全部の章が済んでいます');
+    else for (const n of g.queue.slice(0, pace)) {
+      const c = chapterOf(gm, n);
+      rows.push({ material: gm.id, part: n, test: '', from: c ? c.from : null, to: c ? c.to : null, title: g.tried.has(n) ? 'もう一度' : g.pri.has(n) ? '優先' : '' });
+    }
+  }
+  return { rows: rows.map(r => ({ id: uid('h'), student: s.id, week: w, due, done: false, check: '', ...r })), notes };
+}
+
+/* ================= views ================= */
+let view = 'board', curStudent = null, curWeek = null, weekMoved = false, previewAs = null;
+const TABS = [['board', '今週', ICON.board], ['students', '生徒', ICON.people], ['materials', '教材', ICON.book], ['settings', '設定', ICON.gear]];
+function renderTabs() {
+  const on = conf && conf.role === 'teacher' && !previewAs;
+  document.body.classList.toggle('no-tabs', !on);
+  $('#bottom-nav').hidden = !on; $('#top-tabs').hidden = !on;
+  if (!on) return;
+  const html = TABS.map(([id, label, ic]) => `<button class="tab" data-go="${id}" ${view === id || (id === 'students' && view === 'student') ? 'aria-current="page"' : ''}>${ic}<span>${label}</span></button>`).join('');
+  $('#top-tabs').innerHTML = html; $('#bottom-tabs').innerHTML = html;
+}
+function render() {
+  renderTabs();
+  const cls = (data.settings || {}).className;
+  $('#hdr-sub').textContent = conf ? (conf.role === 'student' ? [cls, data.student && data.student.name ? data.student.name + ' さん' : ''].filter(Boolean).join(' ・ ') : previewAs ? '生徒の画面（先生の確認用）' : cls || '先生') : '';
+  if (!curWeek) curWeek = thisWeek();
+  const main = $('#main');
+  const ae = document.activeElement, keep = ae && ae.id && main.contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName) ? { id: ae.id, v: ae.value, s: ae.selectionStart } : null;
+  if (!conf) main.innerHTML = welcomeHtml();
+  else if (conf.role === 'student') main.innerHTML = studentHtml(data.student ? data.student.id : null, false);
+  else if (previewAs) main.innerHTML = studentHtml(previewAs, true);
+  else if (view === 'board') main.innerHTML = boardHtml();
+  else if (view === 'students') main.innerHTML = studentsHtml();
+  else if (view === 'student') main.innerHTML = studentDetailHtml(curStudent);
+  else if (view === 'materials') main.innerHTML = materialsHtml();
+  else main.innerHTML = settingsHtml();
+  if (keep) { const el = document.getElementById(keep.id); if (el) { el.value = keep.v; el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch (e) { /* not a text field */ } } }
+}
+const banner = () => sync === 'error' ? `<div class="banner err">${esc(ERR[syncErr] || 'エラー：' + syncErr)}</div>` : sync === 'offline' ? `<div class="banner">ネットにつながっていません。変更はこの端末にためておき、つながったら送ります。</div>` : '';
+const weekBar = (w, extra = '') => `<div class="weekbar"><button class="icon-btn" data-week="-7" aria-label="前の週">${ICON.left}</button><div style="display:grid;justify-items:center"><b>${esc(weekLabel(w))}</b>${w === thisWeek() ? '<span class="now">今週</span>' : ''}</div><button class="icon-btn" data-week="7" aria-label="次の週">${ICON.right}</button>${w !== thisWeek() ? '<button class="btn sm ghost" data-week="0">今週へ</button>' : ''}${extra}</div>`;
+const markLabel = { '○': 'g', '△': 'a', '×': 'b' };
+
+/* ---- welcome ---- */
+function welcomeHtml() {
+  return `<section class="hero">
+    <h1>宿題ノート</h1>
+    <p>塾の宿題と、単語・文法の進み具合を、先生と生徒で同じものを見ながら管理します。データは先生の Google スプレッドシートに保存されます。</p>
+    <div class="choice">
+      <button class="btn primary" data-act="start-teacher">先生としてはじめる（スプレッドシートにつなぐ）</button>
+      <button class="btn" data-act="start-demo">お試しで見てみる（この端末の中だけ）</button>
+    </div>
+    <p class="note">生徒のみなさんへ：先生からもらったリンクを開くと、自分の宿題のページになります。</p>
+  </section>`;
+}
+
+/* ---- teacher: class board ---- */
+function boardHtml() {
+  const w = curWeek, studs = data.students.filter(s => s.active !== false).sort(byOrder);
+  const rows = studs.map(s => {
+    const st = weekStats(s.id, w), pd = st.n ? st.done / st.n * 100 : 0, pc = st.n ? st.checked / st.n * 100 : 0;
+    return `<button class="brow" data-open-student="${esc(s.id)}">
+      <span class="who"><span>${esc(s.name)}</span><small>${esc(s.grade || '')}</small>${st.lateBefore ? `<span class="flag">前の週の未提出 ${st.lateBefore}</span>` : ''}${st.notes ? `<span class="flag blue">メモ ${st.notes}</span>` : ''}</span>
+      <span class="nums"><span>やった <b>${st.done}/${st.n}</b></span><span>確認 <b>${st.checked}</b></span>${st.avg != null ? `<span>テスト <b>${st.avg}%</b></span>` : ''}</span>
+      <span class="meter" aria-hidden="true"><i class="g" style="width:${Math.min(pd, pc)}%"></i><i class="a" style="width:${Math.max(0, pd - Math.min(pd, pc))}%"></i></span>
+    </button>`;
+  }).join('');
+  return `<div class="view">${banner()}
+    <section class="panel">
+      <div class="panel-head"><h2>クラスの宿題</h2>${weekBar(w)}</div>
+      ${studs.length ? `<div class="board">${rows}</div><p class="note" style="margin:8px 0 0">緑＝先生が確認済み、うすい青＝生徒が「やった」にしたけど未確認。名前を押すと、その生徒の宿題を開きます。</p>`
+        : `<p class="empty">まだ生徒がいません。「生徒」から追加してください。</p>`}
+      <div class="row end" style="margin-top:12px">${wordsMat() || gramMat() ? `<button class="btn primary" data-act="make-all" ${studs.length ? '' : 'disabled'}>全員のこの週の宿題を作る</button>` : ''}<button class="btn" data-act="bulk" ${studs.length && data.materials.length ? '' : 'disabled'}>まとめて宿題を出す（自由に）</button></div>
+    </section>
+  </div>`;
+}
+
+/* ---- teacher: students ---- */
+function studentsHtml() {
+  const list = data.students.slice().sort(byOrder);
+  return `<div class="view">${banner()}
+    <section class="panel">
+      <div class="panel-head"><h2>生徒</h2></div>
+      ${list.length ? `<ul class="list">${list.map(s => `<li><div class="grow"><b>${esc(s.name)}</b> <span class="muted">${esc(s.grade || '')}</span>${s.active === false ? ' <span class="flag">休み・退塾</span>' : ''}<small>${esc(s.memo || '')}</small></div><button class="btn sm" data-open-student="${esc(s.id)}">開く</button></li>`).join('')}</ul>` : '<p class="empty">まだ生徒がいません。</p>'}
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="new-student">生徒を追加</button></div>
+      <p class="note">生徒の本名を入れたくないときは、呼び名やイニシャルで十分です。データは先生のスプレッドシートにだけ保存されます。</p>
+    </section>
+  </div>`;
+}
+
+/* ---- pieces shared by teacher and student rows ---- */
+function hwExtra(h) {
+  const m = matOf(h.material), d = matData(m), out = [];
+  if (d && d.type === 'chapters') { const c = chapterOf(m, h.part); if (c && c.checks) out.push(c.checks); }
+  if (d && d.type === 'words' && h.test) out.push(TEST_HINT[h.test] || '');
+  return out.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+}
+const passBadge = h => h.test && scored(h) ? `<span class="pass ${passed(h) ? 'ok' : 'ng'}">${passed(h) ? '合格' : '不合格'} ${pct(h)}%</span>` : '';
+function wordBtns(h, teacher) {
+  const m = matOf(h.material);
+  if (typeOf(m) !== 'words' || num(h.part) == null) return '';
+  return `<span class="row">${`<button class="btn sm" data-words="${esc(m.id)}" data-page="${esc(h.part)}">単語を見る</button>`}${teacher && h.test ? `<button class="btn sm" data-print="${esc(m.id)}" data-page="${esc(h.part)}" data-test="${esc(h.test)}">テスト用紙</button>` : ''}</span>`;
+}
+
+/* ---- teacher: one student ---- */
+function hwTeacherLi(h) {
+  const m = matOf(h.material);
+  return `<li class="hw ${h.done ? 'is-done' : ''}">
+    <div class="hw-top">
+      <div class="hw-main">
+        <div class="hw-title">${m ? `<span class="kind">${esc(m.kind || '教材')}</span>` : ''}${esc(hwTitle(h) || '（内容なし）')}</div>
+        <div class="hw-meta">${h.due ? `<span class="${isLate(h) ? 'late' : ''}">期限 ${esc(mdw(h.due))}</span>` : ''}${hwExtra(h)}${passBadge(h)}</div>
+      </div>
+      <span class="state ${h.done ? 'yes' : 'no'}">${h.done ? `やった ✓${h.doneAt ? ' ' + esc(md(h.doneAt)) : ''}` : isLate(h) ? '<span style="color:var(--bad)">まだ（期限切れ）</span>' : 'まだ'}</span>
+    </div>
+    ${h.note ? `<div class="snote"><b>生徒のメモ</b>${esc(h.note)}</div>` : ''}
+    ${wordBtns(h, true)}
+    <div class="t-ctrl">
+      <span class="marks" role="group" aria-label="先生の確認">${['○', '△', '×'].map(x => `<button data-mark="${x}" data-m="${x}" data-id="${esc(h.id)}" aria-pressed="${h.check === x}">${x}</button>`).join('')}</span>
+      <span class="score"><input id="sc-${esc(h.id)}" inputmode="numeric" data-score="${esc(h.id)}" value="${h.score ?? ''}" aria-label="点数" placeholder="点">/<input id="mx-${esc(h.id)}" inputmode="numeric" data-max="${esc(h.id)}" value="${h.max ?? ''}" aria-label="満点" placeholder="満点"></span>
+      <span class="cmt"><input id="cm-${esc(h.id)}" data-comment="${esc(h.id)}" value="${esc(h.comment || '')}" placeholder="コメント（生徒に見えます）" maxlength="200"></span>
+      <span class="del row"><button class="icon-btn" data-edit-hw="${esc(h.id)}" aria-label="宿題を直す">${ICON.edit}</button><button class="icon-btn" data-del-hw="${esc(h.id)}" aria-label="宿題を消す">${ICON.trash}</button></span>
+    </div>
+  </li>`;
+}
+function wordProgressHtml(s, m) {
+  const st = wordState(s, m), ok = st.pages.filter(p => p.passed).length;
+  const cell = t => t.status === 'pass' ? `<b class="ok">○</b>` : t.status === 'fail' ? `<b class="ng">×</b><small>${pct(t.last)}%</small>` : t.status === 'pending' ? '<span class="muted">テスト待ち</span>' : '<span class="muted">—</span>';
+  return `<div class="prog-item">
+    <div class="ph"><b>${esc(m.name)}</b><span>${ok} / ${st.pages.length} ページ合格</span></div>
+    <div class="meter"><i class="g" style="width:${st.pages.length ? ok / st.pages.length * 100 : 0}%"></i></div>
+    <table class="ptable"><thead><tr><th></th>${TESTS.map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>
+      ${st.pages.map(p => `<tr class="${p.passed ? 'passed' : ''}"><th>ページ${p.n}<small>${p.count}語${p.pre ? '・登録時に合格' : ''}</small></th>${p.tests.map(t => `<td>${cell(t)}</td>`).join('')}</tr>`).join('')}
+    </tbody></table>
+  </div>`;
+}
+function gramProgressHtml(s, m) {
+  const g = gramState(s, m), next = g.queue.slice(0, 3).map(n => chapterOf(m, n));
+  return `<div class="prog-item">
+    <div class="ph"><b>${esc(m.name)}</b><span>${g.done.size} / ${g.total} 章</span></div>
+    <div class="meter"><i class="g" style="width:${g.total ? g.done.size / g.total * 100 : 0}%"></i></div>
+    <div class="chips-row">${g.chs.map(c => `<span class="chn ${g.done.has(c.n) ? 'done' : g.pri.has(c.n) ? 'pri' : ''}" title="${esc(chLabel(c))}">${c.n === 0 ? '序' : c.n}</span>`).join('')}</div>
+    ${next.length ? `<div class="note">これから：${next.map(c => esc(chLabel(c))).join(' → ')}</div>` : '<div class="note">全部の章が済みました</div>'}
+  </div>`;
+}
+function progressHtml(sid) {
+  const s = fullStudent(sid);
+  const parts = [];
+  for (const m of data.materials.slice().sort(byOrder)) {
+    const t = typeOf(m);
+    if (t === 'words' && s) { parts.push(wordProgressHtml(s, m)); continue; }
+    if (t === 'chapters' && s) { parts.push(gramProgressHtml(s, m)); continue; }
+    const p = progressOf(sid, m);
+    if (!p.count) continue;
+    parts.push(`<div class="prog-item">
+      <div class="ph"><b>${esc(m.name)}</b><span>${p.total ? `${p.covered} / ${p.total}（${Math.round(p.pct)}%）` : `宿題 ${p.doneCount}/${p.count}`}</span></div>
+      ${p.total ? `<div class="meter"><i class="g" style="width:${p.pct}%"></i></div>` : ''}
+      ${p.top ? `<div class="note">いちばん先：${esc(rangeText({ from: p.top }, m))}</div>` : ''}
+      ${p.scores.length ? `<div class="scores">点数 ${p.scores.map(x => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+    </div>`);
+  }
+  return parts.length ? `<div class="prog">${parts.join('')}</div>` : '<p class="empty">まだ記録がありません。</p>';
+}
+function studentDetailHtml(sid) {
+  const s = stuOf(sid);
+  if (!s) { view = 'students'; return studentsHtml(); }
+  const w = curWeek, rows = data.homework.filter(h => h.student === sid && wk(h) === w).sort((a, b) => byOrder(matOf(a.material) || {}, matOf(b.material) || {}));
+  const waiting = data.homework.filter(h => h.student === sid && h.test && !scored(h) && wk(h) < w).sort(byWeek);
+  const late = data.homework.filter(h => h.student === sid && wk(h) < w && isLate(h) && !waiting.includes(h)).sort((a, b) => String(b.week).localeCompare(String(a.week)));
+  const link = studentLink(s);
+  return `<div class="view">${banner()}
+    <div class="row"><button class="back" data-go="board">${ICON.left}クラスへ</button></div>
+    ${waiting.length ? `<section class="panel"><div class="panel-head"><h2>小テストの点数を入れる</h2><span class="flag blue">${waiting.length}件</span></div><p class="note" style="margin:-4px 0 10px">前の週に出した単語テストです。点数を入れてから「この週の宿題を作る」を押すと、合格ならつぎのページ、不合格なら同じページの再テストを出します（合格は ${passRate()}% 以上）。</p><ul class="hw-list">${waiting.map(h => hwTeacherLi(h).replace('<div class="hw-meta">', `<div class="hw-meta"><span>${esc(weekLabel(wk(h)))}の週</span>`)).join('')}</ul></section>` : ''}
+    <section class="panel">
+      <div class="panel-head"><h2>${esc(s.name)} <span class="muted" style="font-weight:400;font-size:.9rem">${esc(s.grade || '')}</span></h2>${weekBar(w)}</div>
+      <div class="row" style="margin-bottom:12px">${wordsMat() || gramMat() ? '<button class="btn primary sm" data-act="make-one">この週の宿題を作る</button>' : ''}<button class="btn sm" data-act="setup">学習の設定（済んだ章・優先する章）</button></div>
+      ${rows.length ? `<ul class="hw-list">${rows.map(hwTeacherLi).join('')}</ul>` : '<p class="empty">この週の宿題はまだありません。</p>'}
+      <form class="grid-form" id="f-hw" style="margin-top:14px">
+        <label class="f">教材<select id="nh-mat">${data.materials.slice().sort(byOrder).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}<option value="">（教材なし・自由に書く）</option></select></label>
+        <label class="f">範囲（から）<input id="nh-from" type="number" inputmode="numeric" placeholder="例：101"></label>
+        <label class="f">範囲（まで）<input id="nh-to" type="number" inputmode="numeric" placeholder="例：200"></label>
+        <label class="f">内容・ひとこと<input id="nh-title" maxlength="80" placeholder="例：テストあり"></label>
+        <label class="f">期限<input id="nh-due" type="date" value="${esc(addDays(w, 6))}"></label>
+        <label class="f">テストの満点<input id="nh-max" type="number" inputmode="numeric" placeholder="なし"></label>
+        <button class="btn primary">この週に宿題を追加</button>
+      </form>
+      ${rows.length === 0 && data.homework.some(h => h.student === sid && wk(h) === addDays(w, -7)) ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="copy-prev">先週と同じ教材で、続きの範囲を出す</button></div>` : ''}
+    </section>
+    ${late.length ? `<section class="panel"><div class="panel-head"><h2>前の週から残っている宿題</h2><span class="flag">${late.length}件</span></div><ul class="hw-list">${late.map(h => hwTeacherLi(h).replace('<div class="hw-meta">', `<div class="hw-meta"><span>${esc(weekLabel(wk(h)))}の週</span>`)).join('')}</ul></section>` : ''}
+    <section class="panel"><div class="panel-head"><h2>進み具合</h2></div>${progressHtml(sid)}</section>
+    <section class="panel">
+      <div class="panel-head"><h2>生徒用のページ</h2><button class="btn sm" data-preview="${esc(s.id)}">生徒の画面で見る</button></div>
+      ${link ? `<div class="linkbox"><input id="lnk" readonly value="${esc(link)}" aria-label="生徒用リンク"><button class="btn" data-copy="#lnk">コピー</button></div>
+      <p class="note">このリンクを本人（か保護者）だけに送ってください。リンクを知っている人は、この生徒の宿題を見て「やった」を付けられます。漏れたときは「リンクを作り直す」で古いリンクを使えなくできます。</p>
+      <div class="row"><button class="btn sm" data-act="new-token">リンクを作り直す</button></div>`
+        : conf.demo ? '<p class="note">お試しでは生徒用リンクは作れません。「生徒の画面で見る」で見た目を確かめられます。</p>' : '<p class="note">保存が終わるとリンクが出ます。</p>'}
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>生徒の情報</h2></div>
+      <form class="grid-form" id="f-edit-student">
+        <label class="f">名前<input id="es-name" value="${esc(s.name)}" maxlength="40" required></label>
+        <label class="f">学年<input id="es-grade" value="${esc(s.grade || '')}" maxlength="20"></label>
+        <label class="f">並び順<input id="es-order" type="number" value="${s.order ?? ''}"></label>
+        <label class="f">在籍<select id="es-active"><option value="1" ${s.active !== false ? 'selected' : ''}>通っている</option><option value="0" ${s.active === false ? 'selected' : ''}>休み・退塾（一覧から外す）</option></select></label>
+        <label class="f" style="grid-column:1/-1">メモ（生徒には見えません）<input id="es-memo" value="${esc(s.memo || '')}" maxlength="200"></label>
+        <div class="row" style="grid-column:1/-1;justify-content:space-between"><button type="button" class="btn danger sm" data-act="del-student">この生徒を消す</button><button class="btn primary">保存</button></div>
+      </form>
+    </section>
+  </div>`;
+}
+function studentLink(s) {
+  if (conf.demo || !s.token || !conf.api) return '';
+  const base = location.origin + location.pathname;
+  return `${base}#api=${encodeURIComponent(conf.api)}&s=${encodeURIComponent(s.token)}`;
+}
+
+/* ---- teacher: materials ---- */
+const KINDS = ['単語', '文法', '長文', '計算', 'プリント', 'その他'];
+function materialsHtml() {
+  const list = data.materials.slice().sort(byOrder);
+  return `<div class="view">${banner()}
+    <section class="panel">
+      <div class="panel-head"><h2>教材</h2></div>
+      ${list.length ? `<ul class="list">${list.map(m => `<li><div class="grow"><span class="kind">${esc(m.kind || 'その他')}</span><b>${esc(m.name)}</b><small>${matSummary(m)}</small>${typeOf(m) === 'words' ? `<span class="row" style="margin-top:4px"><button class="btn sm" data-words="${esc(m.id)}" data-page="1">単語を見る</button><button class="btn sm" data-print="${esc(m.id)}" data-page="1" data-test="意味">テスト用紙</button></span>` : typeOf(m) === 'chapters' ? `<details class="toc"><summary>章の一覧</summary><ol>${(matData(m).chapters || []).map(c => `<li><b>${esc(chLabel(c))}</b> <span class="muted">${esc(chPages(c))}</span><small>${esc((c.sections || []).join(' ／ '))}${c.checks ? ` ／ ${esc(c.checks)}` : ''}</small></li>`).join('')}</ol></details>` : ''}</div><button class="icon-btn" data-edit-mat="${esc(m.id)}" aria-label="${esc(m.name)}を直す">${ICON.edit}</button></li>`).join('')}</ul>` : '<p class="empty">まだ教材がありません。</p>'}
+      <form class="grid-form" id="f-mat" style="margin-top:12px">
+        <label class="f">教材名<input id="nm-name" required maxlength="60" placeholder="例：ターゲット1800"></label>
+        <label class="f">種類<select id="nm-kind">${KINDS.map(k => `<option>${k}</option>`).join('')}</select></label>
+        <label class="f">範囲の単位<input id="nm-unit" maxlength="10" placeholder="例：No. / Unit / ページ"></label>
+        <label class="f">全体の数<input id="nm-total" type="number" inputmode="numeric" placeholder="例：1800"></label>
+        <button class="btn primary">追加</button>
+      </form>
+      <p class="note">「全体の数」を入れると、生徒ごとに何%まで進んだかを出します（単語帳の語数、問題集の Unit 数など）。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>教材ファイル</h2></div>
+      <p class="sub" style="margin-top:0">単語のページ分けや文法の章の一覧が入ったファイル（<code>kyozai.json</code>）を読み込むと、「この週の宿題を作る」で単語テストと文法の章を自動で出せるようになります。同じ教材をもう一度読み込むと上書きします。</p>
+      <div class="row"><button class="btn primary" data-act="import">教材ファイルを読み込む</button><input type="file" id="imp" accept=".json,application/json" hidden></div>
+    </section>
+  </div>`;
+}
+
+function matSummary(m) {
+  const d = matData(m);
+  if (d && d.type === 'words') return `単語 ${(d.pages || []).length}ページ・${(d.pages || []).reduce((a, p) => a + p.words.length, 0)}語 ・ ページごとに意味と書き取りのテスト`;
+  if (d && d.type === 'chapters') return `文法 ${(d.chapters || []).length}章`;
+  return `${m.total ? `全体 ${esc(rangeText({ from: m.total }, m))}` : '全体の数なし'}${m.unit ? ` ・ 範囲の書き方「${esc(rangeText({ from: 1, to: 50 }, m))}」` : ''}`;
+}
+
+/* ---- teacher: settings ---- */
+function settingsHtml() {
+  const s = data.settings || {};
+  return `<div class="view">${banner()}
+    <section class="panel">
+      <div class="panel-head"><h2>クラス</h2></div>
+      <form class="grid-form" id="f-settings">
+        <label class="f">クラス名（生徒の画面の上に出ます）<input id="st-class" value="${esc(s.className || '')}" maxlength="40" placeholder="例：中2 英語"></label>
+        <label class="f">週のはじまり<select id="st-ws">${[...WD].map((d, i) => `<option value="${i}" ${weekStart() === i ? 'selected' : ''}>${d}曜日</option>`).join('')}</select></label>
+        <label class="f">単語テストの合格ライン（%）<input id="st-pass" type="number" inputmode="numeric" min="1" max="100" value="${passRate()}"></label>
+        <button class="btn primary">保存</button>
+      </form>
+      <p class="note">授業の曜日を週のはじまりにすると、「この週の宿題」が授業から次の授業までになります。</p>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>スプレッドシートとの接続</h2></div>
+      ${conf.demo ? `<p class="sub">いまは<b>お試し</b>です。データはこのブラウザの中だけにあります。</p>` : ''}
+      <form class="grid-form" id="f-conn">
+        <label class="f" style="grid-column:1/-1">ウェブアプリの URL<input id="cn-api" type="url" value="${esc(conf.api || '')}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
+        <label class="f" style="grid-column:1/-1">先生用キー<input id="cn-key" type="password" value="" placeholder="${conf.key ? '設定済み（変えるときだけ入力）' : 'スプレッドシートのメニューで表示されたキー'}" autocomplete="off"></label>
+        <div class="row end" style="grid-column:1/-1"><button class="btn primary">つないで読み込む</button></div>
+      </form>
+      ${!conf.demo && conf.api && conf.key ? `<p class="note">ほかの端末（先生のスマホなど）で使うときは、下のリンクを自分にだけ送って開いてください。先生用キーが入っているので、生徒には絶対に送らないでください。</p>
+      <div class="linkbox"><input id="tlnk" readonly value="${esc(location.origin + location.pathname + '#api=' + encodeURIComponent(conf.api) + '&k=' + encodeURIComponent(conf.key))}" type="password" aria-label="先生用リンク"><button class="btn" data-copy="#tlnk">コピー</button></div>` : ''}
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>その他</h2></div>
+      <div class="row">
+        <button class="btn" data-act="reload">${ICON.refresh.replace('<svg', '<svg width="16" height="16" style="vertical-align:-3px;margin-right:4px"')}読み込み直す</button>
+        <button class="btn" data-act="export">バックアップ（JSON）を保存</button>
+        ${conf.demo ? '<button class="btn" data-act="demo-reset">お試しのデータを最初に戻す</button>' : ''}
+        <button class="btn danger" data-act="signout">${conf.demo ? 'お試しをやめる' : 'この端末から設定を消す'}</button>
+      </div>
+      <p class="note">「設定を消す」はこの端末の中の接続情報だけを消します。スプレッドシートのデータは消えません。</p>
+    </section>
+  </div>`;
+}
+
+/* ---- student (also the teacher's preview) ---- */
+function hwStudentLi(h, showWeek) {
+  const m = matOf(h.material);
+  const res = h.check || num(h.score) != null || h.comment;
+  return `<li class="hw ${h.done ? 'is-done' : ''}">
+    <div class="hw-top">
+      <label class="chk"><input type="checkbox" data-done="${esc(h.id)}" ${h.done ? 'checked' : ''} aria-label="${esc(hwTitle(h))} をやった"><span class="box"></span></label>
+      <div class="hw-main">
+        <div class="hw-title">${m ? `<span class="kind">${esc(m.kind || '教材')}</span>` : ''}${esc(hwTitle(h) || '（内容なし）')}</div>
+        <div class="hw-meta">${showWeek ? `<span>${esc(weekLabel(wk(h)))}の週</span>` : ''}${h.due ? `<span class="${isLate(h) ? 'late' : ''}">期限 ${esc(mdw(h.due))}${isLate(h) ? '（過ぎています）' : ''}</span>` : ''}${num(h.max) && num(h.score) == null ? `<span>${h.test ? 'つぎの授業でテスト' : 'テストあり'}（${h.max}点満点）</span>` : ''}${h.done && h.doneAt ? `<span>${esc(md(h.doneAt))} にやった</span>` : ''}${hwExtra(h)}${passBadge(h)}</div>
+      </div>
+    </div>
+    ${wordBtns(h, false)}
+    ${res ? `<div class="result">${h.check ? `<span class="m ${markLabel[h.check] || ''}">${esc(h.check)}</span>` : ''}${num(h.score) != null ? `<span class="mono"><b>${h.score}</b>${num(h.max) ? ' / ' + h.max : ''} 点</span>` : ''}${h.comment ? `<span>${esc(h.comment)}</span>` : ''}</div>` : ''}
+    <input id="nt-${esc(h.id)}" data-note="${esc(h.id)}" value="${esc(h.note || '')}" maxlength="200" placeholder="先生へのメモ（わからなかったところなど）" aria-label="先生へのメモ">
+  </li>`;
+}
+function studentHtml(sid, preview) {
+  if (!sid) return `<div class="view">${banner()}${sync === 'loading' || sync === 'idle' ? '<p class="empty">読み込み中…</p>' : ''}</div>`;
+  const w = curWeek, mine = data.homework.filter(h => h.student === sid);
+  const rows = mine.filter(h => wk(h) === w).sort((a, b) => byOrder(matOf(a.material) || {}, matOf(b.material) || {}));
+  const late = mine.filter(h => wk(h) < w && isLate(h)).sort((a, b) => String(a.week).localeCompare(String(b.week)));
+  const done = rows.filter(isDone).length;
+  const s = preview ? stuOf(sid) : data.student;
+  return `<div class="view">${preview ? `<div class="row" style="justify-content:space-between"><button class="back" data-act="end-preview">${ICON.left}先生の画面にもどる</button><span class="note">${esc(s ? s.name : '')} さんにはこう見えます（ここで押した「やった」も記録されます）</span></div>` : ''}${banner()}
+    <section class="panel">
+      <div class="panel-head"><h2>${w === thisWeek() ? '今週の宿題' : 'この週の宿題'} <span class="mono muted" style="font-weight:500">${rows.length ? `${done}/${rows.length}` : ''}</span></h2>${weekBar(w)}</div>
+      ${rows.length ? `<ul class="hw-list">${rows.map(h => hwStudentLi(h, false)).join('')}</ul>` : '<p class="empty">この週の宿題はありません。</p>'}
+      ${rows.length && done === rows.length ? '<p class="sub" style="margin:10px 0 0;color:var(--good);font-weight:700">全部できました！</p>' : ''}
+    </section>
+    ${late.length ? `<section class="panel"><div class="panel-head"><h2>まだの宿題（前の週）</h2><span class="flag">${late.length}件</span></div><ul class="hw-list">${late.map(h => hwStudentLi(h, true)).join('')}</ul></section>` : ''}
+    <section class="panel"><div class="panel-head"><h2>進み具合</h2></div>${progressHtml(sid)}<p class="note" style="margin:10px 0 0">単語テストは ${passRate()}% 以上で合格です。不合格のときは、つぎの週にもう一度同じページのテストがあります。</p></section>
+    ${preview ? '' : `<p class="note" style="text-align:center">このページをホーム画面に追加しておくと、すぐ開けます。</p>`}
+  </div>`;
+}
+
+/* ---- modal ---- */
+function openModal(html) {
+  $('#modal-root').innerHTML = `<div class="modal-back" data-close-modal><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
+  const f = $('#modal-root').querySelector('input,select,textarea'); if (f) f.focus();
+}
+const closeModal = () => { $('#modal-root').innerHTML = ''; };
+function bulkModal() {
+  const studs = data.students.filter(s => s.active !== false).sort(byOrder);
+  openModal(`<h2>まとめて宿題を出す（${esc(weekLabel(curWeek))}の週）</h2>
+    <form id="f-bulk" class="grid-form">
+      <label class="f">教材<select id="bk-mat">${data.materials.slice().sort(byOrder).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}<option value="">（教材なし）</option></select></label>
+      <label class="f">範囲（から）<input id="bk-from" type="number" inputmode="numeric"></label>
+      <label class="f">範囲（まで）<input id="bk-to" type="number" inputmode="numeric"></label>
+      <label class="f">内容・ひとこと<input id="bk-title" maxlength="80"></label>
+      <label class="f">期限<input id="bk-due" type="date" value="${esc(addDays(curWeek, 6))}"></label>
+      <label class="f">テストの満点<input id="bk-max" type="number" inputmode="numeric" placeholder="なし"></label>
+      <div style="grid-column:1/-1;display:grid;gap:4px"><span class="note">出す生徒</span><div class="check-list">${studs.map(s => `<label><input type="checkbox" name="bk-s" value="${esc(s.id)}" checked> ${esc(s.name)} <span class="muted">${esc(s.grade || '')}</span></label>`).join('')}</div></div>
+      <div class="row end" style="grid-column:1/-1"><button type="button" class="btn ghost" data-close-modal>やめる</button><button class="btn primary">出す</button></div>
+    </form>`);
+}
+function editHwModal(h) {
+  openModal(`<h2>宿題を直す</h2>
+    <form id="f-edit-hw" data-id="${esc(h.id)}" class="grid-form">
+      <label class="f">教材<select id="eh-mat">${data.materials.slice().sort(byOrder).map(m => `<option value="${esc(m.id)}" ${m.id === h.material ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="" ${h.material ? '' : 'selected'}>（教材なし）</option></select></label>
+      <label class="f">範囲（から）<input id="eh-from" type="number" value="${h.from ?? ''}"></label>
+      <label class="f">範囲（まで）<input id="eh-to" type="number" value="${h.to ?? ''}"></label>
+      <label class="f">内容・ひとこと<input id="eh-title" value="${esc(h.title || '')}" maxlength="80"></label>
+      <label class="f">期限<input id="eh-due" type="date" value="${esc(h.due || '')}"></label>
+      <label class="f">週<input id="eh-week" type="date" value="${esc(h.week)}"></label>
+      <div class="row end" style="grid-column:1/-1"><button type="button" class="btn ghost" data-close-modal>やめる</button><button class="btn primary">保存</button></div>
+    </form>`);
+}
+function editMatModal(m) {
+  openModal(`<h2>教材を直す</h2>
+    <form id="f-edit-mat" data-id="${esc(m.id)}" class="grid-form">
+      <label class="f">教材名<input id="em-name" value="${esc(m.name)}" required maxlength="60"></label>
+      <label class="f">種類<select id="em-kind">${KINDS.map(k => `<option ${k === m.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      <label class="f">範囲の単位<input id="em-unit" value="${esc(m.unit || '')}" maxlength="10"></label>
+      <label class="f">全体の数<input id="em-total" type="number" value="${m.total ?? ''}"></label>
+      <label class="f">並び順<input id="em-order" type="number" value="${m.order ?? ''}"></label>
+      <div class="row" style="grid-column:1/-1;justify-content:space-between"><button type="button" class="btn danger sm" data-del-mat="${esc(m.id)}">消す</button><span class="row"><button type="button" class="btn ghost" data-close-modal>やめる</button><button class="btn primary">保存</button></span></div>
+    </form>`);
+}
+function connectModal() {
+  openModal(`<h2>スプレッドシートにつなぐ</h2>
+    <p class="sub" style="margin:0">スプレッドシートで「宿題ノート」メニューの準備をして、ウェブアプリとして公開してから入れてください（手順は README）。</p>
+    <form id="f-conn" class="grid-form">
+      <label class="f" style="grid-column:1/-1">ウェブアプリの URL<input id="cn-api" type="url" required placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
+      <label class="f" style="grid-column:1/-1">先生用キー<input id="cn-key" type="password" required autocomplete="off"></label>
+      <div class="row end" style="grid-column:1/-1"><button type="button" class="btn ghost" data-close-modal>やめる</button><button class="btn primary">つなぐ</button></div>
+    </form>`);
+}
+
+/* ---- student setup: name, pages already passed, chapters done / to do first ---- */
+const CH_ST = ['', 'done', 'pri'], CH_LABEL = { '': '未', done: '済', pri: '優先' };
+function setupModal(s) {
+  const gm = gramMat(), wm = wordsMat();
+  const gDone = new Set(numList(s && s.gDone)), gPri = new Set(numList(s && s.gPri)), wDone = new Set(numList(s && s.wDone));
+  const chs = gm ? matData(gm).chapters || [] : [], pages = wm ? matData(wm).pages || [] : [];
+  openModal(`<h2>${s ? esc(s.name) + ' さんの学習の設定' : '生徒を追加'}</h2>
+    <form id="f-setup" class="grid-form" data-id="${s ? esc(s.id) : ''}">
+      ${s ? '' : `<label class="f">名前（呼び名でもOK）<input id="su-name" required maxlength="40" placeholder="例：たろう"></label>
+      <label class="f">学年<input id="su-grade" maxlength="20" placeholder="例：中1"></label>`}
+      ${gm ? `<label class="f">文法を1週に何章<select id="su-pace">${[1, 2, 3].map(n => `<option ${(num(s && s.pace) || 1) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+      ${wm ? `<div class="f" style="grid-column:1/-1">${esc(wm.name)}：もう合格しているページ
+        <div class="row">${pages.map(p => `<label class="pg"><input type="checkbox" name="su-w" value="${p.n}" ${wDone.has(p.n) ? 'checked' : ''}> ページ${p.n}<small>${p.words.length}語</small></label>`).join('')}</div></div>` : ''}
+      ${gm ? `<div class="f" style="grid-column:1/-1">${esc(gm.name)}：章を押すと「未 → 済 → 優先」と変わります
+        <div class="row" style="gap:6px"><span class="note">まとめて：</span><select id="su-upto"><option value="">第○章まで済み…</option>${chs.map(c => `<option value="${c.n}">${c.n === 0 ? '序章' : '第' + c.n + '章'}まで済み</option>`).join('')}</select><button type="button" class="btn sm ghost" data-act="ch-clear">全部「未」にする</button></div>
+        <div class="chgrid">${chs.map(c => { const st = gPri.has(c.n) ? 'pri' : gDone.has(c.n) ? 'done' : ''; return `<button type="button" class="chb ${st}" data-ch="${c.n}" data-st="${st}" aria-label="${esc(chLabel(c))}：${CH_LABEL[st]}"><b>${c.n === 0 ? '序' : c.n}</b><span>${esc(c.title)}</span><i>${CH_LABEL[st]}</i></button>`; }).join('')}</div>
+        <span class="note">「優先」の章は、ほかの章より先に（番号の順に）出します。「済」の章は出しません。</span></div>` : '<p class="note" style="grid-column:1/-1">文法の章や単語のページを選ぶには、先に「教材」で教材ファイルを読み込んでください。</p>'}
+      <div class="row end" style="grid-column:1/-1"><button type="button" class="btn ghost" data-close-modal>やめる</button><button class="btn primary">${s ? '保存' : '追加'}</button></div>
+    </form>`);
+}
+function setChip(b, st) { b.dataset.st = st; b.className = 'chb ' + st; b.querySelector('i').textContent = CH_LABEL[st]; }
+
+/* ---- weekly homework from the plan (preview first) ---- */
+let pendingPlans = [];
+function planModal(list) {
+  pendingPlans = list.map(s => ({ s, ...planWeek(s, curWeek) }));
+  const n = pendingPlans.reduce((a, p) => a + p.rows.length, 0);
+  openModal(`<h2>${esc(weekLabel(curWeek))}の週の宿題</h2>
+    <p class="sub" style="margin:0">単語は合格したらつぎのページ、不合格なら同じページの再テスト。文法は「優先」の章から順に出します。</p>
+    <div class="plan">${pendingPlans.map(p => `<div class="plan-s"><b>${esc(p.s.name)}</b>
+      ${p.rows.length ? `<ul>${p.rows.map(r => `<li>${esc(hwTitle(r))}</li>`).join('')}</ul>` : ''}
+      ${p.notes.map(x => `<div class="note">${esc(x)}</div>`).join('')}</div>`).join('')}</div>
+    <div class="row end"><button class="btn ghost" data-close-modal>やめる</button><button class="btn primary" data-act="confirm-plan" ${n ? '' : 'disabled'}>この内容で出す（${n}件）</button></div>`);
+}
+
+/* ---- word list for study ---- */
+let wv = null;   // { mid, page, hide: ''|'en'|'ja', order: null|[i…], shown: Set }
+function wordsModal() {
+  const m = matOf(wv.mid), d = matData(m); if (!d) return;
+  const p = pageOf(m, wv.page) || d.pages[0]; wv.page = p.n;
+  const idx = wv.order || p.words.map((_, i) => i);
+  let cat = '';
+  const list = idx.map(i => { const w = p.words[i]; const head = !wv.order && w.cat !== cat ? `<li class="wcat">${esc(cat = w.cat)}</li>` : '';
+    return `${head}<li><button class="w ${wv.shown.has(i) ? 'shown' : ''}" data-reveal="${i}"><span class="en">${esc(w.en)}</span><span class="ja">${esc(w.ja)}</span></button></li>`; }).join('');
+  openModal(`<div class="row" style="justify-content:space-between"><h2>${esc(m.name)}</h2><button class="btn sm ghost" data-close-modal>閉じる</button></div>
+    <div class="row">${d.pages.map(x => `<button class="btn sm ${x.n === p.n ? 'primary' : ''}" data-wpage="${x.n}">ページ${x.n}</button>`).join('')}</div>
+    <div class="row"><span class="note">かくす：</span><span class="marks seg">${[['', 'なし'], ['ja', '意味'], ['en', '英語']].map(([k, l]) => `<button data-hide="${k}" aria-pressed="${wv.hide === k}">${l}</button>`).join('')}</span><button class="btn sm" data-shuffle="1">${wv.order ? '順番を戻す' : 'シャッフル'}</button></div>
+    <p class="note" style="margin:0">${p.words.length}語。かくしているところは、押すと見えます。</p>
+    <ol class="wlist ${wv.hide ? 'hide-' + wv.hide : ''}">${list}</ol>`);
+}
+
+/* ---- printable test sheet ---- */
+let pv = null;   // { mid, page, test, shuffle, answers }
+function printModal() {
+  const m = matOf(pv.mid), d = matData(m); if (!d) return;
+  openModal(`<h2>テスト用紙を印刷</h2>
+    <form id="f-print" class="grid-form">
+      <label class="f">ページ<select id="pr-page">${d.pages.map(x => `<option value="${x.n}" ${x.n === num(pv.page) ? 'selected' : ''}>ページ${x.n}（${x.words.length}語）</option>`).join('')}</select></label>
+      <label class="f">テスト<select id="pr-test">${TESTS.map(t => `<option ${t === pv.test ? 'selected' : ''} value="${t}">${t}（${TEST_HINT[t]}）</option>`).join('')}</select></label>
+      <label class="pg"><input type="checkbox" id="pr-shuffle" ${pv.shuffle ? 'checked' : ''}> 順番をばらばらにする</label>
+      <label class="pg"><input type="checkbox" id="pr-ans" ${pv.answers ? 'checked' : ''}> 答えも入れる（先生用）</label>
+      <div class="row end" style="grid-column:1/-1"><button type="button" class="btn ghost" data-close-modal>やめる</button><button class="btn primary">印刷する</button></div>
+    </form>`);
+}
+function printSheet(m, page, test, shuffle, answers) {
+  const p = pageOf(m, page); if (!p) return;
+  const words = p.words.slice();
+  if (shuffle) for (let i = words.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [words[i], words[j]] = [words[j], words[i]]; }
+  const q = w => test === '意味' ? [w.en, w.ja] : [w.ja, w.en];
+  $('#print-root').innerHTML = `<div class="sheet">
+    <div class="sh-head"><h1>${esc(m.name)} ページ${p.n} ${esc(test)}テスト${answers ? '（答え）' : ''}</h1><span>${esc(TEST_HINT[test])}</span></div>
+    <div class="sh-name"><span>日付　　月　　日</span><span>名前</span><span>点数　　　／ ${words.length}</span></div>
+    <ol class="qs">${words.map(w => { const [a, b] = q(w); return `<li><b>${esc(a)}</b><span>${answers ? esc(b) : ''}</span></li>`; }).join('')}</ol>
+  </div>`;
+  window.print();
+}
+
+/* ---- import a materials file ---- */
+async function importMaterials(file) {
+  let j;
+  try { j = JSON.parse(await file.text()); } catch (e) { toast('JSON ファイルを読めませんでした'); return; }
+  importMaterialsJson(j);
+}
+function importMaterialsJson(j) {
+  if (!j || j.format !== 'shukudai-materials' || !Array.isArray(j.materials)) { toast('教材ファイルの形ではありません'); return; }
+  const rows = j.materials.filter(m => m && m.id && m.name).map(m => ({ id: String(m.id), name: m.name, kind: m.kind || '', unit: m.unit || '', total: num(m.total), order: num(m.order), data: typeof m.data === 'string' ? m.data : JSON.stringify(m.data || null) }));
+  if (!rows.length) { toast('教材が入っていません'); return; }
+  put('materials', rows);
+  toast(`${rows.map(r => r.name).join('・')} を読み込みました`);
+}
+
+/* ---- お試し: uses kyozai/kyozai.json next to the page when it is there, and makes last week's sample results ---- */
+async function startDemo() {
+  conf = { role: 'teacher', demo: true }; lsSet(K_CONF, conf); outbox = []; lsSet(K_OUT, outbox);
+  lsDel(K_DEMO); lsDel(cacheKey());
+  let kz = null;
+  try { const r = await fetch('kyozai/kyozai.json', { cache: 'no-store' }); if (r.ok) kz = await r.json(); } catch (e) { /* not there */ }
+  Demo.seed(!kz);
+  data = { students: [], materials: [], homework: [], settings: {}, student: null };
+  view = 'board'; previewAs = null; curWeek = null; weekMoved = false;
+  await load();
+  if (!kz) return;
+  importMaterialsJson(kz);
+  const w0 = addDays(thisWeek(), -7), res = {
+    s1: { 意味: 52, 書き取り: 38, check: '○' },   // passes 意味, fails 書き取り
+    s2: { 意味: 57, 書き取り: 49, check: '×' },   // passes both; grammar to redo
+    s3: { check: '△' }                             // word test not scored yet
+  };
+  const rows = [];
+  for (const s of data.students) for (const r of planWeek(s, w0).rows) {
+    const x = res[s.id] || {};
+    if (r.test) rows.push({ ...r, done: true, doneAt: addDays(w0, 4), score: x[r.test] ?? null });
+    else rows.push({ ...r, done: x.check !== '×', doneAt: x.check !== '×' ? addDays(w0, 5) : '', check: x.check || '' });
+  }
+  put('homework', rows);
+}
+
+/* ================= events ================= */
+const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+const numVal = id => num(val(id));
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button,[data-close-modal]');
+  if (!t) return;
+  if (t.matches('[data-close-modal]') && (t.classList.contains('modal-back') ? e.target === t : true)) { closeModal(); return; }
+  const d = t.dataset;
+  if (d.go) { view = d.go; previewAs = null; window.scrollTo(0, 0); render(); return; }
+  if (d.week) { curWeek = d.week === '0' ? thisWeek() : addDays(curWeek, +d.week); weekMoved = d.week !== '0'; render(); return; }
+  if (d.openStudent) { curStudent = d.openStudent; view = 'student'; window.scrollTo(0, 0); render(); return; }
+  if (d.preview) { previewAs = d.preview; window.scrollTo(0, 0); render(); return; }
+  if (d.mark) { const h = data.homework.find(x => x.id === d.id); if (h) put('homework', { id: h.id, check: h.check === d.mark ? '' : d.mark }); return; }
+  if (d.delHw) { const h = data.homework.find(x => x.id === d.delHw); if (h && confirm(`「${hwTitle(h)}」を消しますか？`)) del('homework', h.id); return; }
+  if (d.editHw) { const h = data.homework.find(x => x.id === d.editHw); if (h) editHwModal(h); return; }
+  if (d.editMat) { const m = matOf(d.editMat); if (m) editMatModal(m); return; }
+  if (d.delMat) {
+    const m = matOf(d.delMat), n = data.homework.filter(h => h.material === d.delMat).length;
+    if (m && confirm(`「${m.name}」を消しますか？${n ? `\nこの教材の宿題 ${n}件は残りますが、教材名が出なくなります。` : ''}`)) { del('materials', m.id); closeModal(); }
+    return;
+  }
+  if (d.ch != null) { const i = CH_ST.indexOf(d.st || ''); setChip(t, CH_ST[(i + 1) % 3]); return; }
+  if (d.words) { wv = { mid: d.words, page: num(d.page) || 1, hide: '', order: null, shown: new Set() }; wordsModal(); return; }
+  if (d.wpage) { wv.page = num(d.wpage); wv.order = null; wv.shown = new Set(); wordsModal(); return; }
+  if (d.hide != null) { wv.hide = d.hide; wv.shown = new Set(); wordsModal(); return; }
+  if (d.shuffle) {
+    const p = pageOf(matOf(wv.mid), wv.page);
+    if (wv.order) wv.order = null; else { const o = p.words.map((_, i) => i); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } wv.order = o; }
+    wordsModal(); return;
+  }
+  if (d.reveal != null) { const i = +d.reveal; if (wv.shown.has(i)) wv.shown.delete(i); else wv.shown.add(i); t.classList.toggle('shown'); return; }
+  if (d.print) { pv = { mid: d.print, page: num(d.page) || 1, test: d.test || '意味', shuffle: true, answers: false }; printModal(); return; }
+  if (d.copy) { const el = $(d.copy); try { await navigator.clipboard.writeText(el.value); toast('コピーしました'); } catch (err) { el.type = 'text'; el.select(); toast('選択しました。コピーしてください'); } return; }
+  switch (d.act) {
+    case 'start-demo': startDemo(); break;
+    case 'start-teacher': connectModal(); break;
+    case 'bulk': bulkModal(); break;
+    case 'new-student': setupModal(null); break;
+    case 'setup': { const s = stuOf(curStudent); if (s) setupModal(s); break; }
+    case 'ch-clear': document.querySelectorAll('.chb').forEach(b => setChip(b, '')); break;
+    case 'make-one': { const s = stuOf(curStudent); if (s) planModal([s]); break; }
+    case 'make-all': planModal(data.students.filter(s => s.active !== false).sort(byOrder)); break;
+    case 'confirm-plan': {
+      const rows = pendingPlans.flatMap(p => p.rows);
+      if (rows.length) { put('homework', rows); toast(`${rows.length}件の宿題を出しました`); }
+      pendingPlans = []; closeModal(); break;
+    }
+    case 'import': $('#imp').click(); break;
+    case 'end-preview': previewAs = null; render(); break;
+    case 'reload': load(); break;
+    case 'demo-reset': if (confirm('お試しのデータを最初の状態に戻しますか？')) startDemo(); break;
+    case 'signout':
+      if (!confirm(conf.demo ? 'お試しをやめて、最初の画面にもどりますか？' : 'この端末から接続の設定と、ためてある未送信の変更を消しますか？（スプレッドシートのデータは消えません）')) break;
+      lsDel(cacheKey()); lsDel(K_CONF); lsDel(K_OUT); conf = null; outbox = []; data = { students: [], materials: [], homework: [], settings: {}, student: null }; previewAs = null; render(); break;
+    case 'export': {
+      const blob = new Blob([JSON.stringify({ format: 'shukudai-note', savedAt: new Date().toISOString(), ...data }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `shukudai-backup-${todayStr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); break;
+    }
+    case 'new-token': {
+      const s = stuOf(curStudent);
+      if (s && confirm(`${s.name} さんの生徒用リンクを作り直しますか？\n今までのリンクは使えなくなります。`)) put('students', { id: s.id, token: randKey(20) });
+      break;
+    }
+    case 'del-student': {
+      const s = stuOf(curStudent);
+      if (s && confirm(`${s.name} さんを消しますか？\nこの生徒の宿題の記録もすべて消えます。休むだけなら「在籍」を変えてください。`)) { del('students', s.id); view = 'students'; render(); }
+      break;
+    }
+    case 'copy-prev': {
+      const prev = data.homework.filter(h => h.student === curStudent && wk(h) === addDays(curWeek, -7));
+      put('homework', prev.map(h => {
+        const f = num(h.from), tt = num(h.to), len = f != null && tt != null ? tt - f + 1 : null;
+        return { id: uid('h'), student: curStudent, week: curWeek, material: h.material, title: h.title, from: len ? tt + 1 : null, to: len ? tt + len : null, due: addDays(curWeek, 6), max: h.max, done: false, check: '' };
+      }));
+      toast('先週の続きを出しました。範囲を確かめてください'); break;
+    }
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'imp' && t.files && t.files[0]) { importMaterials(t.files[0]); t.value = ''; return; }
+  if (t.id === 'su-upto' && t.value !== '') { const n = +t.value; document.querySelectorAll('.chb').forEach(b => { if (+b.dataset.ch <= n) setChip(b, 'done'); }); t.value = ''; return; }
+  if (t.dataset.done) {
+    const id = t.dataset.done;
+    if (conf.role === 'student') commit({ a: 'done', id, done: t.checked });
+    else put('homework', { id, done: t.checked, doneAt: t.checked ? todayStr() : '' });   // teacher's preview
+  }
+});
+// text fields save when you leave them (or press Enter)
+document.addEventListener('focusout', e => saveField(e.target));
+document.addEventListener('change', e => { if (e.target.matches('input[data-note],input[data-comment],input[data-score],input[data-max]')) saveField(e.target); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.matches('input[data-note],input[data-comment],input[data-score],input[data-max]')) { e.preventDefault(); e.target.blur(); } if (e.key === 'Escape' && $('#modal-root').innerHTML) closeModal(); });
+function saveField(t) {
+  if (!t || !t.dataset) return;
+  const d = t.dataset;
+  const h = data.homework.find(x => x.id === (d.note || d.comment || d.score || d.max));
+  if (!h) return;
+  const v = t.value.trim();
+  if (d.note != null && v !== (h.note || '')) { if (conf.role === 'student') commit({ a: 'done', id: h.id, note: v }); else put('homework', { id: h.id, note: v }); }
+  if (d.comment != null && v !== (h.comment || '')) put('homework', { id: h.id, comment: v });
+  if (d.score != null && num(v) !== num(h.score)) put('homework', { id: h.id, score: num(v) });
+  if (d.max != null && num(v) !== num(h.max)) put('homework', { id: h.id, max: num(v) });
+}
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target;
+  if (f.id === 'f-student') {
+    const name = val('ns-name'); if (!name) return;
+    put('students', { id: uid('s'), name, grade: val('ns-grade'), active: true, order: data.students.length });
+    toast(`${name} さんを追加しました`);
+  } else if (f.id === 'f-hw') {
+    const mat = val('nh-mat'), from = numVal('nh-from'), to = numVal('nh-to'), title = val('nh-title');
+    if (!mat && !title) { toast('教材か内容を入れてください'); return; }
+    put('homework', { id: uid('h'), student: curStudent, week: curWeek, material: mat, title, from, to: to ?? from, due: val('nh-due'), max: numVal('nh-max'), done: false, check: '' });
+  } else if (f.id === 'f-bulk') {
+    const ids = [...f.querySelectorAll('input[name="bk-s"]:checked')].map(x => x.value);
+    const mat = val('bk-mat'), title = val('bk-title');
+    if (!ids.length) { toast('生徒を選んでください'); return; }
+    if (!mat && !title) { toast('教材か内容を入れてください'); return; }
+    const from = numVal('bk-from'), to = numVal('bk-to') ?? numVal('bk-from');
+    put('homework', ids.map(s => ({ id: uid('h'), student: s, week: curWeek, material: mat, title, from, to, due: val('bk-due'), max: numVal('bk-max'), done: false, check: '' })));
+    closeModal(); toast(`${ids.length}人に出しました`);
+  } else if (f.id === 'f-edit-hw') {
+    put('homework', { id: f.dataset.id, material: val('eh-mat'), from: numVal('eh-from'), to: numVal('eh-to'), title: val('eh-title'), due: val('eh-due'), week: weekOf(val('eh-week') || curWeek) });
+    closeModal();
+  } else if (f.id === 'f-mat') {
+    put('materials', { id: uid('m'), name: val('nm-name'), kind: val('nm-kind'), unit: val('nm-unit'), total: numVal('nm-total'), order: data.materials.length });
+  } else if (f.id === 'f-edit-mat') {
+    put('materials', { id: f.dataset.id, name: val('em-name'), kind: val('em-kind'), unit: val('em-unit'), total: numVal('em-total'), order: numVal('em-order') });
+    closeModal();
+  } else if (f.id === 'f-setup') {
+    const chips = [...f.querySelectorAll('.chb')];
+    const patch = {
+      gDone: chips.filter(b => b.dataset.st === 'done').map(b => b.dataset.ch).join(','),
+      gPri: chips.filter(b => b.dataset.st === 'pri').map(b => b.dataset.ch).join(','),
+      wDone: [...f.querySelectorAll('input[name="su-w"]:checked')].map(x => x.value).join(',')
+    };
+    if (document.getElementById('su-pace')) patch.pace = numVal('su-pace');
+    if (f.dataset.id) { put('students', { id: f.dataset.id, ...patch }); closeModal(); toast('保存しました'); }
+    else {
+      const name = val('su-name'); if (!name) return;
+      const id = uid('s');
+      put('students', { id, name, grade: val('su-grade'), active: true, order: data.students.length, ...patch });
+      closeModal(); curStudent = id; view = 'student'; render(); toast(`${name} さんを追加しました`);
+    }
+  } else if (f.id === 'f-print') {
+    pv = { ...pv, page: numVal('pr-page'), test: val('pr-test'), shuffle: $('#pr-shuffle').checked, answers: $('#pr-ans').checked };
+    closeModal(); printSheet(matOf(pv.mid), pv.page, pv.test, pv.shuffle, pv.answers);
+  } else if (f.id === 'f-edit-student') {
+    put('students', { id: curStudent, name: val('es-name'), grade: val('es-grade'), memo: val('es-memo'), order: numVal('es-order'), active: val('es-active') === '1' });
+    toast('保存しました');
+  } else if (f.id === 'f-settings') {
+    const pr = Math.max(1, Math.min(100, numVal('st-pass') || 80));
+    commit({ a: 'settings', values: { className: val('st-class'), weekStart: val('st-ws'), passRate: String(pr) } });
+    curWeek = thisWeek(); toast('保存しました');
+  } else if (f.id === 'f-conn') {
+    const api = val('cn-api'), key = val('cn-key') || (conf && !conf.demo ? conf.key : '');
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(api) && !/^http:\/\/localhost[:/]/.test(api)) { toast('ウェブアプリの URL（https://script.google.com/…/exec）を入れてください'); return; }
+    if (!key) { toast('先生用キーを入れてください'); return; }
+    const prev = conf;
+    conf = { role: 'teacher', api, key };
+    const r = await send({ a: 'load', k: key }).catch(() => ({ ok: false, error: 'offline' }));
+    if (!r.ok) { conf = prev; toast(r.error === 'offline' ? 'つながりませんでした。URL を確かめてください' : (ERR[r.error] || 'エラー：' + r.error)); return; }
+    lsSet(K_CONF, conf); outbox = []; lsSet(K_OUT, outbox); closeModal(); view = 'board'; toast('つながりました'); load();
+  }
+});
+
+/* ================= start ================= */
+render();
+if (conf) { setSync(data.homework.length ? (outbox.length ? 'pending' : 'ok') : 'loading'); load(true); }
+// pick up changes made on other devices
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && conf && Date.now() - lastLoad > 20000 && !flushing) load(true); });
+setInterval(() => { if (document.visibilityState === 'visible' && conf && !conf.demo && Date.now() - lastLoad > 60000 && !flushing && !document.activeElement.matches('input,textarea')) load(true); }, 15000);
+addEventListener('online', () => flush());
+</script>
+</body>
+</html>
