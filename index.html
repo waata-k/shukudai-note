@@ -811,12 +811,10 @@ function studentDetailHtml(sid) {
       <div class="row" style="margin-bottom:12px">${wordsMat() || gramMat() ? '<button class="btn primary sm" data-act="make-one">この週の宿題を作る</button>' : ''}<button class="btn sm" data-act="setup">学習の設定（済んだ章・優先する章）</button></div>
       ${rows.length ? `<ul class="hw-list">${rows.map(hwTeacherLi).join('')}</ul>` : '<p class="empty">この週の宿題はまだありません。</p>'}
       <form class="grid-form" id="f-hw" style="margin-top:14px">
-        <label class="f">教材<select id="nh-mat">${data.materials.slice().sort(byOrder).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}<option value="">（教材なし・自由に書く）</option></select></label>
-        <label class="f">範囲（から）<input id="nh-from" type="number" inputmode="numeric" placeholder="例：101"></label>
-        <label class="f">範囲（まで）<input id="nh-to" type="number" inputmode="numeric" placeholder="例：200"></label>
+        ${matSelect('nh', firstMatId(), '（教材なし・自由に書く）')}
+        ${fieldsBox('nh', { material: firstMatId() })}
         <label class="f">内容・ひとこと<input id="nh-title" maxlength="80" placeholder="例：テストあり"></label>
         <label class="f">期限<input id="nh-due" type="date" value="${esc(addDays(w, 6))}"></label>
-        <label class="f">テストの満点<input id="nh-max" type="number" inputmode="numeric" placeholder="なし"></label>
         <button class="btn primary">この週に宿題を追加</button>
       </form>
       ${rows.length === 0 && data.homework.some(h => h.student === sid && wk(h) === addDays(w, -7)) ? `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="copy-prev">先週と同じ教材で、続きの範囲を出す</button></div>` : ''}
@@ -961,16 +959,36 @@ function openModal(html) {
   const f = $('#modal-root').querySelector('input,select,textarea'); if (f) f.focus();
 }
 const closeModal = () => { $('#modal-root').innerHTML = ''; };
+// fields that follow the chosen material: page + test for a word book, chapter for grammar, a number range otherwise
+const firstMatId = () => { const m = data.materials.slice().sort(byOrder)[0]; return m ? m.id : ''; };
+function matSelect(prefix, cur, noneLabel) {
+  return `<label class="f">教材<select id="${prefix}-mat" data-hwmat="${prefix}">${data.materials.slice().sort(byOrder).map(m => `<option value="${esc(m.id)}" ${m.id === cur ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="" ${cur ? '' : 'selected'}>${noneLabel}</option></select></label>`;
+}
+function hwFieldsHtml(prefix, h) {
+  const m = matOf(h.material), d = matData(m), t = typeOf(m);
+  if (t === 'words') return `<label class="f">ページ<select id="${prefix}-part">${d.pages.map(p => `<option value="${p.n}" ${num(h.part) === p.n ? 'selected' : ''}>ページ${p.n}（${p.words.length}語）</option>`).join('')}</select></label>
+    <label class="f">テスト<select id="${prefix}-test">${TESTS.map(x => `<option value="${x}" ${(h.test || (num(h.part) == null ? '意味' : '')) === x ? 'selected' : ''}>${x}テスト</option>`).join('')}<option value="" ${num(h.part) != null && !h.test ? 'selected' : ''}>テストなし（覚えるだけ）</option></select></label>`;
+  if (t === 'chapters') return `<label class="f" style="grid-column:span 2">章<select id="${prefix}-part">${d.chapters.map(c => `<option value="${c.n}" ${num(h.part) === c.n ? 'selected' : ''}>${esc(chLabel(c))}${c.from ? `（${esc(chPages(c))}）` : ''}</option>`).join('')}</select></label>`;
+  return `<label class="f">範囲（から）<input id="${prefix}-from" type="number" inputmode="numeric" value="${h.from ?? ''}" placeholder="例：101"></label>
+    <label class="f">範囲（まで）<input id="${prefix}-to" type="number" inputmode="numeric" value="${h.to ?? ''}" placeholder="例：200"></label>
+    <label class="f">テストの満点<input id="${prefix}-max" type="number" inputmode="numeric" value="${h.max ?? ''}" placeholder="なし"></label>`;
+}
+const fieldsBox = (prefix, h) => `<div id="${prefix}-fields" style="display:contents">${hwFieldsHtml(prefix, h)}</div>`;
+function readHwFields(prefix) {
+  const mat = val(prefix + '-mat'), m = matOf(mat), t = typeOf(m);
+  if (t === 'words') { const n = numVal(prefix + '-part'), p = pageOf(m, n), test = val(prefix + '-test'); return { material: mat, part: n, test, from: null, to: null, max: test && p ? p.words.length : null }; }
+  if (t === 'chapters') { const n = numVal(prefix + '-part'), c = chapterOf(m, n); return { material: mat, part: n, test: '', from: c ? c.from : null, to: c ? c.to : null, max: null }; }
+  const from = numVal(prefix + '-from');
+  return { material: mat, part: null, test: '', from, to: numVal(prefix + '-to') ?? from, max: numVal(prefix + '-max') };
+}
 function bulkModal() {
   const studs = data.students.filter(s => s.active !== false).sort(byOrder);
   openModal(`<h2>まとめて宿題を出す（${esc(weekLabel(curWeek))}の週）</h2>
     <form id="f-bulk" class="grid-form">
-      <label class="f">教材<select id="bk-mat">${data.materials.slice().sort(byOrder).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}<option value="">（教材なし）</option></select></label>
-      <label class="f">範囲（から）<input id="bk-from" type="number" inputmode="numeric"></label>
-      <label class="f">範囲（まで）<input id="bk-to" type="number" inputmode="numeric"></label>
+      ${matSelect('bk', firstMatId(), '（教材なし）')}
+      ${fieldsBox('bk', { material: firstMatId() })}
       <label class="f">内容・ひとこと<input id="bk-title" maxlength="80"></label>
       <label class="f">期限<input id="bk-due" type="date" value="${esc(addDays(curWeek, 6))}"></label>
-      <label class="f">テストの満点<input id="bk-max" type="number" inputmode="numeric" placeholder="なし"></label>
       <div style="grid-column:1/-1;display:grid;gap:4px"><span class="note">出す生徒</span><div class="check-list">${studs.map(s => `<label><input type="checkbox" name="bk-s" value="${esc(s.id)}" checked> ${esc(s.name)} <span class="muted">${esc(s.grade || '')}</span></label>`).join('')}</div></div>
       <div class="row end" style="grid-column:1/-1"><button type="button" class="btn ghost" data-close-modal>やめる</button><button class="btn primary">出す</button></div>
     </form>`);
@@ -978,9 +996,8 @@ function bulkModal() {
 function editHwModal(h) {
   openModal(`<h2>宿題を直す</h2>
     <form id="f-edit-hw" data-id="${esc(h.id)}" class="grid-form">
-      <label class="f">教材<select id="eh-mat">${data.materials.slice().sort(byOrder).map(m => `<option value="${esc(m.id)}" ${m.id === h.material ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}<option value="" ${h.material ? '' : 'selected'}>（教材なし）</option></select></label>
-      <label class="f">範囲（から）<input id="eh-from" type="number" value="${h.from ?? ''}"></label>
-      <label class="f">範囲（まで）<input id="eh-to" type="number" value="${h.to ?? ''}"></label>
+      ${matSelect('eh', h.material, '（教材なし）')}
+      ${fieldsBox('eh', h)}
       <label class="f">内容・ひとこと<input id="eh-title" value="${esc(h.title || '')}" maxlength="80"></label>
       <label class="f">期限<input id="eh-due" type="date" value="${esc(h.due || '')}"></label>
       <label class="f">週<input id="eh-week" type="date" value="${esc(h.week)}"></label>
@@ -1205,6 +1222,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.hwmat) { const box = document.getElementById(t.dataset.hwmat + '-fields'); if (box) box.innerHTML = hwFieldsHtml(t.dataset.hwmat, { material: t.value }); return; }
   if (t.id === 'imp' && t.files && t.files[0]) { importMaterials(t.files[0]); t.value = ''; return; }
   if (t.id === 'su-upto' && t.value !== '') { const n = +t.value; document.querySelectorAll('.chb').forEach(b => { if (+b.dataset.ch <= n) setChip(b, 'done'); }); t.value = ''; return; }
   if (t.dataset.done) {
@@ -1236,19 +1254,18 @@ document.addEventListener('submit', async e => {
     put('students', { id: uid('s'), name, grade: val('ns-grade'), active: true, order: data.students.length });
     toast(`${name} さんを追加しました`);
   } else if (f.id === 'f-hw') {
-    const mat = val('nh-mat'), from = numVal('nh-from'), to = numVal('nh-to'), title = val('nh-title');
-    if (!mat && !title) { toast('教材か内容を入れてください'); return; }
-    put('homework', { id: uid('h'), student: curStudent, week: curWeek, material: mat, title, from, to: to ?? from, due: val('nh-due'), max: numVal('nh-max'), done: false, check: '' });
+    const fields = readHwFields('nh'), title = val('nh-title');
+    if (!fields.material && !title) { toast('教材か内容を入れてください'); return; }
+    put('homework', { id: uid('h'), student: curStudent, week: curWeek, ...fields, title, due: val('nh-due'), done: false, check: '' });
   } else if (f.id === 'f-bulk') {
     const ids = [...f.querySelectorAll('input[name="bk-s"]:checked')].map(x => x.value);
-    const mat = val('bk-mat'), title = val('bk-title');
+    const fields = readHwFields('bk'), title = val('bk-title');
     if (!ids.length) { toast('生徒を選んでください'); return; }
-    if (!mat && !title) { toast('教材か内容を入れてください'); return; }
-    const from = numVal('bk-from'), to = numVal('bk-to') ?? numVal('bk-from');
-    put('homework', ids.map(s => ({ id: uid('h'), student: s, week: curWeek, material: mat, title, from, to, due: val('bk-due'), max: numVal('bk-max'), done: false, check: '' })));
+    if (!fields.material && !title) { toast('教材か内容を入れてください'); return; }
+    put('homework', ids.map(s => ({ id: uid('h'), student: s, week: curWeek, ...fields, title, due: val('bk-due'), done: false, check: '' })));
     closeModal(); toast(`${ids.length}人に出しました`);
   } else if (f.id === 'f-edit-hw') {
-    put('homework', { id: f.dataset.id, material: val('eh-mat'), from: numVal('eh-from'), to: numVal('eh-to'), title: val('eh-title'), due: val('eh-due'), week: weekOf(val('eh-week') || curWeek) });
+    put('homework', { id: f.dataset.id, ...readHwFields('eh'), title: val('eh-title'), due: val('eh-due'), week: weekOf(val('eh-week') || curWeek) });
     closeModal();
   } else if (f.id === 'f-mat') {
     put('materials', { id: uid('m'), name: val('nm-name'), kind: val('nm-kind'), unit: val('nm-unit'), total: numVal('nm-total'), order: data.materials.length });
