@@ -31,28 +31,42 @@ const STUDENT_FIELDS = ['done', 'doneAt', 'note'];
 const BOOL_FIELDS = { active: true, done: true };
 const NUM_FIELDS = { order: true, total: true, from: true, to: true, score: true, max: true, part: true, pace: true };
 
-/* ---------------- menu & first-time setup ---------------- */
-function onOpen() {
-  SpreadsheetApp.getUi().createMenu('宿題ノート')
-    .addItem('最初の準備（シートを作る）', 'setup')
-    .addItem('先生用キーを表示', 'showTeacherKey')
-    .addItem('先生用キーを作り直す', 'resetTeacherKey')
-    .addToUi();
-}
+/* ---------------- first-time setup ----------------
+ * Apps Script の画面で、上の関数の選択が「setup」になっているのを確かめて「実行」を押します。
+ * 終わると、下の「実行ログ」に先生用キーが出ます（スプレッドシートの画面にもお知らせが出ます）。
+ */
 function setup() {
   const ss = SpreadsheetApp.getActive();
+  if (!ss) throw new Error('このスクリプトはスプレッドシートにつながっていません。スプレッドシートを開いて、メニューの「拡張機能」→「Apps Script」で開いた画面に貼り付けてください。');
   for (const t of Object.keys(SHEETS)) ensureSheet_(ss, t);
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('TEACHER_KEY')) props.setProperty('TEACHER_KEY', randomKey_(32));
   if (!readRows_('settings').length) {
     writeAll_('settings', [{ key: 'className', value: '' }, { key: 'weekStart', value: '1' }, { key: 'passRate', value: '80' }]);
   }
-  showTeacherKey();
+  const key = props.getProperty('TEACHER_KEY');
+  console.log('準備ができました。シート「生徒」「教材」「宿題」「設定」を作りました。');
+  console.log('先生用キー： ' + key);
+  console.log('このキーをアプリの「先生としてはじめる」に入れてください。生徒には教えないでください。');
+  console.log('つぎに、右上の「デプロイ」→「新しいデプロイ」でウェブアプリとして公開します（README の手順 5）。');
+  try { ss.toast('準備ができました。先生用キーは Apps Script の「実行ログ」か、メニュー「宿題ノート」→「先生用キーを表示」で見られます。', '宿題ノート', 15); } catch (e) { /* no spreadsheet window */ }
+  return key;
 }
+
+/* ---------------- menu (appears after reloading the spreadsheet) ---------------- */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('宿題ノート')
+    .addItem('最初の準備（シートを作る）', 'setupFromMenu')
+    .addItem('先生用キーを表示', 'showTeacherKey')
+    .addItem('先生用キーを作り直す', 'resetTeacherKey')
+    .addToUi();
+}
+function setupFromMenu() { setup(); showTeacherKey(); }
 function showTeacherKey() {
   const key = PropertiesService.getScriptProperties().getProperty('TEACHER_KEY');
-  const msg = key ? '先生用キー：\n\n' + key + '\n\nアプリの「設定」に貼り付けてください。生徒には教えないでください。' : 'まだ準備ができていません。メニューの「最初の準備」を先に押してください。';
-  try { SpreadsheetApp.getUi().alert('宿題ノート', msg, SpreadsheetApp.getUi().ButtonSet.OK); } catch (e) { Logger.log(msg); }
+  const msg = key ? '先生用キー：\n\n' + key + '\n\nアプリの「先生としてはじめる」に入れてください。生徒には教えないでください。' : 'まだ準備ができていません。メニューの「最初の準備」を先に押してください。';
+  console.log(msg);
+  try { SpreadsheetApp.getUi().alert('宿題ノート', msg, SpreadsheetApp.getUi().ButtonSet.OK); } catch (e) { /* run from the editor: see the 実行ログ */ }
 }
 function resetTeacherKey() {
   PropertiesService.getScriptProperties().setProperty('TEACHER_KEY', randomKey_(32));
