@@ -200,6 +200,7 @@ label.f { display: grid; gap: 4px; font-size: .8rem; color: var(--ink-2); min-wi
 .chips-row { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
 .chn { min-width: 24px; height: 22px; padding: 0 4px; border-radius: 5px; display: inline-grid; place-items: center; font-family: var(--f-mono); font-size: .72rem; background: var(--sunken); color: var(--muted); }
 .chn.done { background: var(--good); color: #fff; }
+.chn.part { background: linear-gradient(to top, color-mix(in srgb, var(--good) 55%, transparent) var(--p, 50%), var(--sunken) var(--p, 50%)); color: var(--ink); }
 .chn.pri { background: var(--accent-soft); color: var(--accent); font-weight: 700; outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
 .scores { display: flex; gap: 6px; flex-wrap: wrap; font-size: .74rem; color: var(--muted); }
 .scores span { font-family: var(--f-mono); background: var(--sunken); border-radius: 5px; padding: 0 6px; color: var(--ink-2); }
@@ -536,7 +537,7 @@ function hwTitle(h) {
   if (d && num(h.part) != null) {
     if (d.type === 'words') { const p = pageOf(m, h.part); return `${m.name} ページ${h.part}${h.test ? ` ${h.test}テスト` : ''}${p ? `（${p.words.length}語）` : ''}${h.title ? ' ' + h.title : ''}`; }
     if (d.type === 'chapters' && isReview(h)) { const r = reviewLabel(m, h); return `${m.name} ${rangeText(h, { unit: 'ページ' })} 復習${r ? `（${r}）` : ''}${h.title ? ' ' + h.title : ''}`; }
-    if (d.type === 'chapters') { const c = chapterOf(m, h.part); return `${m.name} ${c ? chLabel(c) : '第' + h.part + '章'}${c && c.from ? `（${chPages(c)}）` : ''}${h.title ? ' ' + h.title : ''}`; }
+    if (d.type === 'chapters') { const c = chapterOf(m, h.part), pg = num(h.from) != null ? rangeText(h, { unit: 'ページ' }) : chPages(c); return `${m.name} ${c ? chLabel(c) : '第' + h.part + '章'}${pg ? `（${pg}）` : ''}${h.title ? ' ' + h.title : ''}`; }
   }
   const r = rangeText(h, m);
   return [m ? m.name : '', r, h.title].filter(Boolean).join(' ');
@@ -631,12 +632,26 @@ function gramState(s, m) {
   const chs = (matData(m) || {}).chapters || [];
   const rows = data.homework.filter(h => h.student === s.id && h.material === m.id && num(h.part) != null && !isReview(h));
   const pre = new Set(numList(s && s.gDone)), pri = numList(s && s.gPri).filter(n => chs.some(c => c.n === n));
-  const done = new Set(pre);
-  for (const h of rows) if (chDone(h)) done.add(num(h.part));
+  // a chapter is done when every page of it has been done (rows without pages count as the whole chapter)
+  const done = new Set(pre), partial = new Map();
+  for (const c of chs) {
+    if (pre.has(c.n)) continue;
+    const comp = rows.filter(h => num(h.part) === c.n && chDone(h));
+    if (!comp.length) continue;
+    if (!c.from || !c.to) { done.add(c.n); continue; }
+    const cov = new Set();
+    for (const h of comp) {
+      const a = num(h.from) ?? c.from, b = num(h.to) ?? (num(h.from) != null ? num(h.from) : c.to);
+      for (let p = Math.max(a, c.from); p <= Math.min(b, c.to); p++) cov.add(p);
+    }
+    let next = null;
+    for (let p = c.from; p <= c.to; p++) if (!cov.has(p)) { next = p; break; }
+    if (next == null) done.add(c.n); else partial.set(c.n, { covered: cov.size, total: c.to - c.from + 1, next });
+  }
   const tried = new Set(rows.map(h => num(h.part)));
   const rest = chs.map(c => c.n).filter(n => !done.has(n));
   const queue = [...pri.filter(n => !done.has(n)), ...rest.filter(n => !pri.includes(n))];
-  return { chs, done, pre, pri: new Set(pri), queue, tried, total: chs.length };
+  return { chs, done, partial, pre, pri: new Set(pri), queue, tried, total: chs.length };
 }
 // what to give a student for week w
 function planWeek(s, w) {
@@ -660,7 +675,8 @@ function planWeek(s, w) {
     else if (!g.queue.length) notes.push('文法：全部の章が済んでいます');
     else for (const n of g.queue.slice(0, pace)) {
       const c = chapterOf(gm, n);
-      rows.push({ material: gm.id, part: n, test: '', from: c ? c.from : null, to: c ? c.to : null, title: g.tried.has(n) ? 'もう一度' : g.pri.has(n) ? '優先' : '' });
+      const pt = g.partial.get(n);
+      rows.push({ material: gm.id, part: n, test: '', from: pt ? pt.next : c ? c.from : null, to: c ? c.to : null, title: pt ? '続き' : g.tried.has(n) ? 'もう一度' : g.pri.has(n) ? '優先' : '' });
     }
   }
   return { rows: rows.map(r => ({ id: uid('h'), student: s.id, week: w, due, done: false, check: '', ...r })), notes };
@@ -796,8 +812,8 @@ function gramProgressHtml(s, m) {
   return `<div class="prog-item">
     <div class="ph"><b>${esc(m.name)}</b><span>${g.done.size} / ${g.total} 章</span></div>
     <div class="meter"><i class="g" style="width:${g.total ? g.done.size / g.total * 100 : 0}%"></i></div>
-    <div class="chips-row">${g.chs.map(c => `<span class="chn ${g.done.has(c.n) ? 'done' : g.pri.has(c.n) ? 'pri' : ''}" title="${esc(chLabel(c))}">${c.n === 0 ? '序' : c.n}</span>`).join('')}</div>
-    ${next.length ? `<div class="note">これから：${next.map(c => esc(chLabel(c))).join(' → ')}</div>` : '<div class="note">全部の章が済みました</div>'}
+    <div class="chips-row">${g.chs.map(c => { const pt = g.partial.get(c.n); return `<span class="chn ${g.done.has(c.n) ? 'done' : pt ? 'part' : g.pri.has(c.n) ? 'pri' : ''}" ${pt ? `style="--p:${Math.round(pt.covered / pt.total * 100)}%"` : ''} title="${esc(chLabel(c))}${pt ? `（${pt.covered}/${pt.total}ページ済み）` : ''}">${c.n === 0 ? '序' : c.n}</span>`; }).join('')}</div>
+    ${next.length ? `<div class="note">これから：${next.map(c => { const pt = g.partial.get(c.n); return esc(chLabel(c)) + (pt ? `（p.${pt.next}から）` : ''); }).join(' → ')}</div>` : '<div class="note">全部の章が済みました</div>'}
   </div>`;
 }
 function progressHtml(sid) {
@@ -993,7 +1009,12 @@ function hwFieldsHtml(prefix, h) {
   if (t === 'chapters' && isReview(h)) return `${kindSel(prefix, REVIEW)}
     <label class="f">ページ（から）<input id="${prefix}-from" type="number" inputmode="numeric" value="${h.from ?? ''}" placeholder="例：55" required></label>
     <label class="f">ページ（まで）<input id="${prefix}-to" type="number" inputmode="numeric" value="${h.to ?? ''}" placeholder="例：57"></label>`;
-  if (t === 'chapters') return `${kindSel(prefix, '')}<label class="f" style="grid-column:span 2">章<select id="${prefix}-part">${d.chapters.map(c => `<option value="${c.n}" ${num(h.part) === c.n ? 'selected' : ''}>${esc(chLabel(c))}${c.from ? `（${esc(chPages(c))}）` : ''}</option>`).join('')}</select></label>`;
+  if (t === 'chapters') {
+    const c = chapterOf(m, h.part) || d.chapters[0] || {};
+    return `${kindSel(prefix, '')}<label class="f" style="grid-column:span 2">章<select id="${prefix}-part" data-chsel="${prefix}">${d.chapters.map(x => `<option value="${x.n}" ${x.n === c.n ? 'selected' : ''}>${esc(chLabel(x))}${x.from ? `（${esc(chPages(x))}）` : ''}</option>`).join('')}</select></label>
+    <label class="f">ページ（から）<input id="${prefix}-from" type="number" inputmode="numeric" value="${h.from ?? c.from ?? ''}" placeholder="章のはじめ"></label>
+    <label class="f">ページ（まで）<input id="${prefix}-to" type="number" inputmode="numeric" value="${h.to ?? c.to ?? ''}" placeholder="章のおわり"></label>`;
+  }
   return `<label class="f">範囲（から）<input id="${prefix}-from" type="number" inputmode="numeric" value="${h.from ?? ''}" placeholder="例：101"></label>
     <label class="f">範囲（まで）<input id="${prefix}-to" type="number" inputmode="numeric" value="${h.to ?? ''}" placeholder="例：200"></label>
     <label class="f">テストの満点<input id="${prefix}-max" type="number" inputmode="numeric" value="${h.max ?? ''}" placeholder="なし"></label>`;
@@ -1007,7 +1028,12 @@ function readHwFields(prefix) {
     const from = numVal(prefix + '-from'), to = numVal(prefix + '-to') ?? from, cs = chaptersIn(m, from, to);
     return { material: mat, part: cs.length ? cs[0].n : null, test: REVIEW, from, to: to != null && from != null && to < from ? from : to, max: null };
   }
-  if (t === 'chapters') { const n = numVal(prefix + '-part'), c = chapterOf(m, n); return { material: mat, part: n, test: '', from: c ? c.from : null, to: c ? c.to : null, max: null }; }
+  if (t === 'chapters') {
+    const n = numVal(prefix + '-part'), c = chapterOf(m, n) || {};
+    const from = numVal(prefix + '-from') ?? c.from ?? null; let to = numVal(prefix + '-to') ?? c.to ?? from;
+    if (from != null && to != null && to < from) to = from;
+    return { material: mat, part: n, test: '', from, to, max: null };
+  }
   const from = numVal(prefix + '-from');
   return { material: mat, part: null, test: '', from, to: numVal(prefix + '-to') ?? from, max: numVal(prefix + '-max') };
 }
@@ -1241,7 +1267,8 @@ document.addEventListener('click', async e => {
       break;
     }
     case 'copy-prev': {
-      const prev = data.homework.filter(h => h.student === curStudent && wk(h) === addDays(curWeek, -7));
+      const prev = data.homework.filter(h => h.student === curStudent && wk(h) === addDays(curWeek, -7) && !matData(matOf(h.material)));
+      if (!prev.length) { toast('先週の宿題は単語・文法の教材だけです。「この週の宿題を作る」を使ってください'); break; }
       put('homework', prev.map(h => {
         const f = num(h.from), tt = num(h.to), len = f != null && tt != null ? tt - f + 1 : null;
         return { id: uid('h'), student: curStudent, week: curWeek, material: h.material, title: h.title, from: len ? tt + 1 : null, to: len ? tt + len : null, due: addDays(curWeek, 6), max: h.max, done: false, check: '' };
@@ -1252,6 +1279,12 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.chsel) {   // another chapter: start from its whole page range
+    const pf = t.dataset.chsel, c = chapterOf(matOf(val(pf + '-mat')), t.value) || {};
+    const f = document.getElementById(pf + '-from'), g = document.getElementById(pf + '-to');
+    if (f) f.value = c.from ?? ''; if (g) g.value = c.to ?? '';
+    return;
+  }
   if (t.dataset.hwkind) { const pf = t.dataset.hwkind, box = document.getElementById(pf + '-fields'); if (box) box.innerHTML = hwFieldsHtml(pf, { material: val(pf + '-mat'), test: t.value }); return; }
   if (t.dataset.hwmat) { const box = document.getElementById(t.dataset.hwmat + '-fields'); if (box) box.innerHTML = hwFieldsHtml(t.dataset.hwmat, { material: t.value }); return; }
   if (t.id === 'imp' && t.files && t.files[0]) { importMaterials(t.files[0]); t.value = ''; return; }
